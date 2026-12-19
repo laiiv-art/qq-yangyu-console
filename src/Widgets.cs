@@ -5,6 +5,27 @@ using System.Windows.Forms;
 
 namespace Saber
 {
+    internal class SaberAccessibleObject : Control.ControlAccessibleObject
+    {
+        private readonly Control _owner;
+        private readonly AccessibleRole _role;
+        public SaberAccessibleObject(Control owner, AccessibleRole role) : base(owner)
+        {
+            _owner = owner;
+            _role = role;
+        }
+        public override AccessibleRole Role { get { return _role; } }
+        public override AccessibleStates State
+        {
+            get
+            {
+                var state = base.State;
+                if (_owner.Enabled && _owner.CanSelect) state |= AccessibleStates.Focusable | AccessibleStates.Selectable;
+                return state;
+            }
+        }
+    }
+
     internal class CardPanel : Panel
     {
         public int Radius = 12;
@@ -26,7 +47,7 @@ namespace Saber
             Backdrop.Clear(g, this);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             if (r.Width <= 0 || r.Height <= 0) return;
-            using (var path = Theme.RoundRect(r, Radius))
+            using (var path = Theme.RoundRect(r, Radius * Theme.DpiFactor(this)))
             {
                 using (var brush = new SolidBrush(FillColor)) g.FillPath(brush, path);
                 using (var pen = new Pen(BorderColor, 1f)) g.DrawPath(pen, path);
@@ -59,6 +80,12 @@ namespace Saber
             Font = Theme.F9;
             UseVisualStyleBackColor = false;
             TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SaberAccessibleObject(this, AccessibleRole.PushButton);
         }
 
         public void MakeOutline(Color border, Color text)
@@ -120,7 +147,7 @@ namespace Saber
             Backdrop.Clear(g, this);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             if (r.Width <= 1 || r.Height <= 1) return;
-            using (var path = Theme.RoundRect(r, Radius))
+            using (var path = Theme.RoundRect(r, Radius * Theme.DpiFactor(this)))
             {
                 Color fill;
                 if (!Enabled)
@@ -174,6 +201,8 @@ namespace Saber
             BackColor = Color.Transparent;
             Size = new Size(10, 10);
             TabStop = false;
+            AccessibleRole = AccessibleRole.Indicator;
+            AccessibleName = "状态指示灯";
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -208,13 +237,51 @@ namespace Saber
             Cursor = Cursors.Hand;
             Font = Theme.F85;
             Size = new Size(148, 30);
-            TabStop = false;
+            SetStyle(ControlStyles.Selectable, true);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Link;
+            AccessibleName = "打开 DeepSeek Harness";
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SaberAccessibleObject(this, AccessibleRole.Link);
         }
 
         protected override void OnTextChanged(EventArgs e)
         {
+            AccessibleName = (Text ?? "") + "（按回车打开）";
             Invalidate();
             base.OnTextChanged(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (Enabled) Focus();
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnEnter(EventArgs e)
+        {
+            Invalidate();
+            base.OnEnter(e);
+        }
+
+        protected override void OnLeave(EventArgs e)
+        {
+            Invalidate();
+            base.OnLeave(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                OnClick(EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -243,14 +310,22 @@ namespace Saber
                     g.FillPath(b, path);
                 using (var pen = new Pen(Color.FromArgb(233, 221, 196), 1f)) g.DrawPath(pen, path);
             }
+            float sc = Theme.DpiFactor(this);
             using (var glow = new SolidBrush(Color.FromArgb(60, _dot)))
-                g.FillEllipse(glow, 11, Height / 2 - 5, 10, 10);
+                g.FillEllipse(glow, 11 * sc, Height / 2 - 5 * sc, 10 * sc, 10 * sc);
             using (var b = new SolidBrush(_dot))
-                g.FillEllipse(b, 13, Height / 2 - 3, 6, 6);
+                g.FillEllipse(b, 13 * sc, Height / 2 - 3 * sc, 6 * sc, 6 * sc);
             TextRenderer.DrawText(g, Text, Font,
-                new Rectangle(26, 0, Width - 32, Height), Theme.Text,
+                new Rectangle((int)Math.Round(26 * sc), 0, Width - (int)Math.Round(32 * sc), Height), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            if (Focused && ShowFocusCues)
+            {
+                var fr = new RectangleF(2f, 2f, Width - 5f, Height - 5f);
+                using (var fp = Theme.RoundRect(fr, Math.Max(2f, Height / 2f - 2f)))
+                using (var pen = new Pen(Theme.PrimaryDark, 1.5f))
+                    g.DrawPath(pen, fp);
+            }
         }
     }
 
@@ -274,6 +349,11 @@ namespace Saber
             Margin = new Padding(0);
             MinimumSize = new Size(280, 96);
             Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.Selectable, true);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Grouping;
+            AccessibleName = title;
+            AccessibleDescription = subtitle + "；按回车在下方查看该服务日志";
 
             _title = new Label
             {
@@ -344,11 +424,32 @@ namespace Saber
             };
             MouseEnter += delegate { BorderColor = Color.FromArgb(203, 213, 225); Invalidate(); };
             MouseLeave += delegate { BorderColor = Theme.Border; Invalidate(); };
+            MouseDown += delegate { if (Enabled) Focus(); };
         }
 
         public void SetSubtitle(string text)
         {
             _subtitle.Text = text;
+            AccessibleDescription = (text ?? "") + "；按回车在下方查看该服务日志";
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SaberAccessibleObject(this, AccessibleRole.Grouping);
+        }
+
+        protected override void OnEnter(EventArgs e) { Invalidate(); base.OnEnter(e); }
+        protected override void OnLeave(EventArgs e) { Invalidate(); base.OnLeave(e); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                if (CardClick != null) CardClick(this, EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
         }
 
         public void SetState(string status, string detail, Color tone, bool pending, bool running)
@@ -358,6 +459,7 @@ namespace Saber
             _status.ForeColor = tone;
             _dot.DotColor = tone;
             _detail.Text = detail;
+            AccessibleDescription = _subtitle.Text + "；状态：" + status + "；" + detail;
             _action.Text = pending ? "启动中…" : (running ? "停止" : "启动");
             if (running) _action.MakeDangerOutline();
             else _action.MakeOutline(Theme.Border, Theme.Primary);
@@ -383,12 +485,12 @@ namespace Saber
             base.OnResize(e);
             if (_title == null) return;
             int w = Width;
-            _title.SetBounds(22, 13, Math.Max(80, w - 160), 22);
-            _status.SetBounds(Math.Max(120, w - 118), 15, 98, 18);
-            _dot.SetBounds(Math.Max(100, w - 131), 20, 10, 10);
-            _subtitle.SetBounds(22, 38, Math.Max(60, w - 40), 18);
-            _detail.SetBounds(22, 59, Math.Max(60, w - 112), 18);
-            _action.SetBounds(Math.Max(80, w - 86), Height - 40, 70, 28);
+            _title.SetBounds(Theme.S(this, 22), Theme.S(this, 13), Math.Max(Theme.S(this, 80), w - Theme.S(this, 160)), Theme.S(this, 22));
+            _status.SetBounds(Math.Max(Theme.S(this, 120), w - Theme.S(this, 118)), Theme.S(this, 15), Theme.S(this, 98), Theme.S(this, 18));
+            _dot.SetBounds(Math.Max(Theme.S(this, 100), w - Theme.S(this, 131)), Theme.S(this, 20), Theme.S(this, 10), Theme.S(this, 10));
+            _subtitle.SetBounds(Theme.S(this, 22), Theme.S(this, 38), Math.Max(Theme.S(this, 60), w - Theme.S(this, 40)), Theme.S(this, 18));
+            _detail.SetBounds(Theme.S(this, 22), Theme.S(this, 59), Math.Max(Theme.S(this, 60), w - Theme.S(this, 112)), Theme.S(this, 18));
+            _action.SetBounds(Math.Max(Theme.S(this, 80), w - Theme.S(this, 86)), Height - Theme.S(this, 40), Theme.S(this, 70), Theme.S(this, 28));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -396,10 +498,18 @@ namespace Saber
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var bar = new RectangleF(10, 18, 3, 30);
-            using (var path = Theme.RoundRect(bar, 1.5f))
+            float sc = Theme.DpiFactor(this);
+            var bar = new RectangleF(10 * sc, 18 * sc, 3 * sc, 30 * sc);
+            using (var path = Theme.RoundRect(bar, 1.5f * sc))
             using (var b = new SolidBrush(_tone))
                 g.FillPath(b, path);
+            if (Focused && ShowFocusCues)
+            {
+                var fr = new RectangleF(1.5f, 1.5f, Width - 3f, Height - 3f);
+                using (var fp = Theme.RoundRect(fr, Math.Max(2f, Radius * sc - 1f)))
+                using (var pen = new Pen(Theme.Primary, 2f))
+                    g.DrawPath(pen, fp);
+            }
         }
     }
 
@@ -418,6 +528,7 @@ namespace Saber
 
         public ChoiceDialog(string title, string message, string[] buttons, int defaultIndex)
         {
+            Theme.SetupForm(this);
             Text = title;
             Font = Theme.F9;
             BackColor = Color.White;
@@ -495,6 +606,7 @@ namespace Saber
             {
                 // AcceptButton 只影响回车；按钮位置在底部右侧，不额外处理。
             }
+            Theme.ApplyTestScale(this);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -524,6 +636,26 @@ namespace Saber
             BackColor = Color.Transparent;
             Cursor = Cursors.Hand;
             Size = new Size(72, 72);
+            SetStyle(ControlStyles.Selectable, true);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = "摸摸 Saber 的头（羁绊）";
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SaberAccessibleObject(this, AccessibleRole.PushButton);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                if (Poked != null) Poked(this, EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
         }
 
         protected override void OnMouseEnter(EventArgs e)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -9,6 +10,7 @@ using System.Linq;
 using System.Management;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -43,6 +45,102 @@ namespace Saber
         public static readonly Font F16B = new Font("Microsoft YaHei UI", 16.0f, FontStyle.Bold, GraphicsUnit.Point);
         public static readonly Font F22B = new Font("Microsoft YaHei UI", 22.0f, FontStyle.Bold, GraphicsUnit.Point);
         public static readonly Font Mono = new Font("Consolas", 9.0f, FontStyle.Regular, GraphicsUnit.Point);
+
+        [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+        [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(IntPtr hdc, int index);
+
+        private static readonly float _testScale = ReadTestScale();
+
+        // 仅用于测试：SNOWLUMA_TEST_SCALE=1.5 时模拟 150% 缩放（同时让布局辅助函数按该比例计算）。
+        private static float ReadTestScale()
+        {
+            try
+            {
+                float f;
+                string v = Environment.GetEnvironmentVariable("SNOWLUMA_TEST_SCALE");
+                if (!string.IsNullOrEmpty(v) && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out f) && f >= 1f && f <= 3f)
+                    return f;
+            }
+            catch { }
+            return 0f;
+        }
+
+        public static float TestScale { get { return _testScale; } }
+
+        public static float DpiFactor(Control c)
+        {
+            if (_testScale > 0f) return _testScale;
+            try
+            {
+                if (c != null && c.IsHandleCreated)
+                {
+                    try
+                    {
+                        uint dpi = GetDpiForWindow(c.Handle);
+                        if (dpi > 0) return dpi / 96f;
+                    }
+                    catch { }
+                }
+                IntPtr screen = GetDC(IntPtr.Zero);
+                if (screen != IntPtr.Zero)
+                {
+                    try
+                    {
+                        int dpi = GetDeviceCaps(screen, 88); // LOGPIXELSX
+                        if (dpi > 0) return dpi / 96f;
+                    }
+                    finally { ReleaseDC(IntPtr.Zero, screen); }
+                }
+            }
+            catch { }
+            return 1f;
+        }
+
+        public static int S(Control c, int px)
+        {
+            return (int)Math.Round(px * DpiFactor(c));
+        }
+
+        public static float SF(Control c, float px)
+        {
+            return (float)(px * DpiFactor(c));
+        }
+
+        // 所有窗体统一开启 DPI 感知布局；测试缩放时在构造末尾手工 Scale 一次模拟高 DPI。
+        public static void SetupForm(Form f)
+        {
+            f.AutoScaleMode = AutoScaleMode.Dpi;
+            f.AutoScaleDimensions = new SizeF(96f, 96f);
+            f.Shown += delegate { NotifyResizeTree(f); };
+        }
+
+        // 统一按实际 DPI（或测试缩放）对整窗做一次 Scale；窗体内容都按 96 DPI 设计值编写。
+        public static void ApplyTestScale(Form f)
+        {
+            float factor = _testScale > 0f ? _testScale : DpiFactor(f);
+            if (Math.Abs(factor - 1f) > 0.001f)
+            {
+                f.Scale(new SizeF(factor, factor));
+                NotifyResizeTree(f);
+            }
+        }
+
+        private static readonly System.Reflection.MethodInfo OnResizeMethod =
+            typeof(Control).GetMethod("OnResize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        // DPI 缩放完成后按最终尺寸重新触发一次 Resize，修正缩放过程中过早计算的对齐坐标。
+        public static void NotifyResizeTree(Control c)
+        {
+            if (c == null) return;
+            try
+            {
+                if (OnResizeMethod != null) OnResizeMethod.Invoke(c, new object[] { EventArgs.Empty });
+            }
+            catch { }
+            foreach (Control child in c.Controls) NotifyResizeTree(child);
+        }
 
         public static GraphicsPath RoundRect(RectangleF r, float radius)
         {
@@ -107,7 +205,7 @@ namespace Saber
         {
             try
             {
-                string p = Path.Combine(SettingsStore.Root, "assets", name);
+                string p = Path.Combine(SettingsStore.AppDir, "assets", name);
                 if (!File.Exists(p)) return null;
                 using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read))
                 using (var img = Image.FromStream(fs))
@@ -229,9 +327,35 @@ namespace Saber
 
     internal static class SettingsStore
     {
-        public static string Root
+        private static bool _initialized;
+        private static string _root;
+        private static bool _portable;
+        private static string _initNotice;
+        private static readonly object InitGate = new object();
+
+        /// <summary>程序所在目录（只存放 exe、assets 等只读资源）。</summary>
+        public static string AppDir
         {
             get { return AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); }
+        }
+
+        /// <summary>数据目录（settings.json、logs、archive、cache）。默认在 LocalAppData，便携模式下跟随程序目录。</summary>
+        public static string Root
+        {
+            get
+            {
+                EnsureInitialized();
+                return _root;
+            }
+        }
+
+        public static bool Portable
+        {
+            get
+            {
+                EnsureInitialized();
+                return _portable;
+            }
         }
 
         public static string SettingsPath
@@ -239,17 +363,142 @@ namespace Saber
             get { return Path.Combine(Root, "settings.json"); }
         }
 
+        public static string CacheDir
+        {
+            get { return Path.Combine(Root, "cache"); }
+        }
+
+        public static bool TestWritable(out string error)
+        {
+            error = null;
+            if (TryWritable(Root)) return true;
+            error = "数据目录不可写：" + Root;
+            return false;
+        }
+
+        private static void EnsureInitialized()
+        {
+            if (_initialized) return;
+            Init(new string[0]);
+        }
+
+        private static string FullDir(string dir)
+        {
+            string f = Path.GetFullPath(dir);
+            if (f.Length > 3) f = f.TrimEnd('\\');
+            return f;
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            try { return string.Equals(FullDir(a), FullDir(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        private static void AppendNotice(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            _initNotice = string.IsNullOrEmpty(_initNotice) ? text : (_initNotice + " " + text);
+        }
+
+        private static bool TryWritable(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return false;
+            string probe = null;
+            try
+            {
+                Directory.CreateDirectory(dir);
+                probe = Path.Combine(dir, ".write-test-" + Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N"));
+                File.WriteAllText(probe, "ok", new UTF8Encoding(false));
+                File.Delete(probe);
+                return true;
+            }
+            catch
+            {
+                try { if (probe != null && File.Exists(probe)) File.Delete(probe); } catch { }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 解析数据目录。优先级：SNOWLUMA_DATA_DIR → 便携模式（--portable / 程序目录 portable.txt）→
+        /// %LOCALAPPDATA%\SnowLumaConsole，并在写入失败时逐级回退。重复调用无效。
+        /// </summary>
+        public static void Init(string[] args)
+        {
+            lock (InitGate)
+            {
+                if (_initialized) return;
+                _initialized = true;
+                _portable = false;
+                _initNotice = "";
+
+                string env = Environment.GetEnvironmentVariable("SNOWLUMA_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(env))
+                {
+                    string wanted;
+                    try { wanted = FullDir(env.Trim().Trim('"')); wanted = Environment.ExpandEnvironmentVariables(wanted); }
+                    catch { wanted = env.Trim(); }
+                    if (TryWritable(wanted)) { _root = wanted; return; }
+                    AppendNotice("数据目录（环境变量 SNOWLUMA_DATA_DIR）不可写：" + wanted + "，已尝试其他位置。");
+                }
+
+                bool forcePortable = args != null && args.Any(delegate (string a)
+                { return string.Equals(a, "--portable", StringComparison.OrdinalIgnoreCase); });
+                bool marker = false;
+                try { marker = File.Exists(Path.Combine(AppDir, "portable.txt")); } catch { }
+                if (forcePortable || marker)
+                {
+                    if (TryWritable(AppDir))
+                    {
+                        _root = AppDir;
+                        _portable = true;
+                        return;
+                    }
+                    AppendNotice("便携模式的数据目录不可写：" + AppDir + "，已改用用户数据目录。");
+                }
+
+                string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnowLumaConsole");
+                try { appData = FullDir(appData); } catch { }
+                if (TryWritable(appData))
+                {
+                    _root = appData;
+                    return;
+                }
+                if (TryWritable(AppDir))
+                {
+                    AppendNotice("用户数据目录不可写：" + appData + "，已临时改用程序目录。");
+                    _root = AppDir;
+                    return;
+                }
+                AppendNotice("数据目录不可写，已进入只读降级：" + appData);
+                _root = appData;
+            }
+        }
+
         public static AppSettings Load(out string warning)
         {
             warning = null;
+            AppendLoadedNotice(ref warning);
             var s = new AppSettings();
-            bool exists = File.Exists(SettingsPath);
+            string legacyPath = Path.Combine(AppDir, "settings.json");
+            string readPath = SettingsPath;
+            bool exists = File.Exists(readPath);
+            bool migrated = false;
+            bool needSave = !exists;
+            if (!exists && !SamePath(Root, AppDir) && File.Exists(legacyPath))
+            {
+                readPath = legacyPath;
+                exists = true;
+                migrated = true;
+                needSave = true;
+            }
             bool legacy = false;
             if (exists)
             {
                 try
                 {
-                    var json = File.ReadAllText(SettingsPath, Encoding.UTF8);
+                    var json = File.ReadAllText(readPath, Encoding.UTF8);
                     legacy = json.IndexOf("\"Version\"", StringComparison.Ordinal) < 0;
                     var d = new JavaScriptSerializer().Deserialize<AppSettings>(json);
                     if (d != null)
@@ -260,14 +509,15 @@ namespace Saber
                 }
                 catch (Exception ex)
                 {
-                    warning = "settings.json 读取失败，已使用默认设置：" + ex.Message;
-                    try
-                    {
-                        File.Copy(SettingsPath, SettingsPath + ".bad", true);
-                    }
-                    catch { }
+                    warning = AppendText(warning, "settings.json 读取失败，已使用默认设置：" + ex.Message);
+                    try { File.Copy(readPath, readPath + ".bad", true); } catch { }
                     s = new AppSettings();
+                    needSave = true;
                 }
+            }
+            if (migrated)
+            {
+                warning = AppendText(warning, "已把旧版设置从程序目录迁移到数据目录：" + SettingsPath + "（原文件保留）");
             }
 
             var detected = DetectAll();
@@ -283,20 +533,38 @@ namespace Saber
             {
                 s.CloseToTray = false;
                 s.Version = 2;
-                warning = (warning == null ? "" : warning + " ") + "已把“关闭时最小化到托盘”改为关闭即退出。";
-                try { Save(s); } catch { }
+                warning = AppendText(warning, "已把“关闭时最小化到托盘”改为关闭即退出。");
+                needSave = true;
             }
 
-            if (!exists)
+            if (needSave)
             {
                 try { Save(s); }
-                catch { }
+                catch (Exception ex)
+                {
+                    warning = AppendText(warning, "settings.json 写入失败（本次使用内存中的设置）：" + ex.Message);
+                }
             }
             return s;
         }
 
+        private static void AppendLoadedNotice(ref string warning)
+        {
+            if (string.IsNullOrEmpty(_initNotice)) return;
+            warning = AppendText(warning, _initNotice);
+            _initNotice = "";
+        }
+
+        private static string AppendText(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a)) return b;
+            if (string.IsNullOrEmpty(b)) return a;
+            return a + " " + b;
+        }
+
         public static void Save(AppSettings s)
         {
+            Directory.CreateDirectory(Root);
             var sb = new StringBuilder();
             sb.AppendLine("{");
             sb.AppendLine("  \"Paths\": {");
@@ -318,8 +586,16 @@ namespace Saber
             sb.AppendLine("}");
             var tmp = SettingsPath + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(SettingsPath)) File.Delete(SettingsPath);
-            File.Move(tmp, SettingsPath);
+            if (File.Exists(SettingsPath))
+            {
+                try { File.Replace(tmp, SettingsPath, null); }
+                catch
+                {
+                    File.Delete(SettingsPath);
+                    File.Move(tmp, SettingsPath);
+                }
+            }
+            else File.Move(tmp, SettingsPath);
         }
 
         private static string JsonStr(string v)
@@ -548,6 +824,57 @@ namespace Saber
         public string Error;
     }
 
+    internal enum DshProbeLevel
+    {
+        None = 0,
+        Weak = 1,
+        Strong = 2
+    }
+
+    internal class DshProbeResult
+    {
+        public string Url = "";
+        public DshProbeLevel Level = DshProbeLevel.None;
+        public string Evidence = "";
+    }
+
+    internal class DshSyncResult
+    {
+        public bool Ok;
+        public int Code;
+        public string Url = "";
+        public string Message = "";
+        public List<DshCandidate> Candidates = new List<DshCandidate>();
+    }
+
+    internal class DshCandidate
+    {
+        public string Url = "";
+        public int Port;
+        public int Pid;
+        public string ProcessName = "";
+        public DshProbeLevel Level = DshProbeLevel.None;
+        public string Evidence = "";
+
+        public string LevelText
+        {
+            get
+            {
+                if (Level == DshProbeLevel.Strong) return "确认";
+                if (Level == DshProbeLevel.Weak) return "待确认";
+                return "无";
+            }
+        }
+
+        public string Describe()
+        {
+            string who = Pid > 0
+                ? "PID " + Pid + (string.IsNullOrEmpty(ProcessName) ? "" : " " + ProcessName)
+                : "未知进程";
+            return Url + " · " + LevelText + " · " + who + (string.IsNullOrEmpty(Evidence) ? "" : " · " + Evidence);
+        }
+    }
+
     internal static class Http
     {
         public static HttpResult Get(string url, int timeoutMs)
@@ -562,7 +889,7 @@ namespace Saber
                 req.Proxy = null;
                 req.KeepAlive = false;
                 req.AllowAutoRedirect = true;
-                req.UserAgent = "SnowLumaConsole/1.3";
+                req.UserAgent = "SnowLumaConsole/1.5";
                 try
                 {
                     using (var resp = (HttpWebResponse)req.GetResponse())
@@ -612,20 +939,64 @@ namespace Saber
 
         public static bool LooksLikeDsh(string baseUrl, int timeoutMs)
         {
-            if (string.IsNullOrEmpty(baseUrl)) return false;
-            var baseTrim = baseUrl.Trim().TrimEnd('/');
+            return ProbeDsh(baseUrl, timeoutMs, null).Level != DshProbeLevel.None;
+        }
+
+        /// <summary>
+        /// 探测一个地址是否为 DSH 实例，并给出证据等级：
+        /// Strong = /api/status 返回 DSH 特征字段，或 401 且进程身份可确认是 DSH；
+        /// Weak = 仅 401 或仅 Server 头包含 dsh（没有进程身份佐证）。
+        /// </summary>
+        public static DshProbeResult ProbeDsh(string baseUrl, int timeoutMs, ProcDetail knownDetail)
+        {
+            var result = new DshProbeResult();
+            if (string.IsNullOrEmpty(baseUrl)) return result;
+            string baseTrim = baseUrl.Trim().TrimEnd('/');
+            result.Url = baseTrim;
             var status = Get(baseTrim + "/api/status", timeoutMs);
-            if (status.Status == 401) return true;
             if (status.Status == 200 && status.Body != null)
             {
                 if (status.Body.Contains("modelConnection") ||
                     status.Body.Contains("latestEventCursor") ||
-                    status.Body.Contains("sessions")) return true;
+                    status.Body.Contains("sessions"))
+                {
+                    result.Level = DshProbeLevel.Strong;
+                    result.Evidence = "/api/status 返回 DSH 特征字段";
+                    return result;
+                }
             }
-            var root = Get(baseTrim + "/", timeoutMs);
+            if (status.Status == 401)
+            {
+                var detail = knownDetail;
+                if (detail == null)
+                {
+                    try
+                    {
+                        var uri = new Uri(baseTrim);
+                        if (uri.IsLoopback) detail = Proc.DetailForPort(uri.Port);
+                    }
+                    catch { detail = null; }
+                }
+                if (Proc.IsDshIdentity(detail))
+                {
+                    result.Level = DshProbeLevel.Strong;
+                    result.Evidence = "/api/status 返回 401，进程身份匹配（" + (detail.Name ?? "dsh") + "）";
+                }
+                else
+                {
+                    result.Level = DshProbeLevel.Weak;
+                    result.Evidence = "/api/status 返回 401（未确认进程身份）";
+                }
+                return result;
+            }
+            var root = Get(baseTrim + "/", Math.Min(timeoutMs, 1500));
             if (root.Status == 200 && root.Server != null &&
-                root.Server.ToLowerInvariant().Contains("dsh")) return true;
-            return false;
+                root.Server.ToLowerInvariant().Contains("dsh"))
+            {
+                result.Level = DshProbeLevel.Weak;
+                result.Evidence = "Server 头包含 dsh（未确认实例）";
+            }
+            return result;
         }
     }
 
@@ -647,6 +1018,33 @@ namespace Saber
 
     internal static class Proc
     {
+        /// <summary>按进程名/命令行判断是否像 DSH（DeepSeek Harness）。</summary>
+        public static bool IsDshIdentity(ProcDetail d)
+        {
+            if (d == null) return false;
+            string name = (d.Name ?? "").ToLowerInvariant();
+            string cmd = (d.CommandLine ?? "").ToLowerInvariant();
+            if (name.Contains("snowlumaconsole")) return false;
+            bool nameLike = name.Contains("deepseek") || name.Contains("harness") ||
+                            name == "dsh" || name == "dsh.exe";
+            bool cmdLike = cmd.Contains("harness") || cmd.Contains("app.asar") ||
+                           cmd.Contains("deepseek-ai") || cmd.Contains("\\dsh\\") || cmd.Contains(" dsh ");
+            if (nameLike && (string.IsNullOrEmpty(cmd) || cmdLike)) return true;
+            return cmdLike;
+        }
+
+        public static ProcDetail DetailForPort(int port)
+        {
+            try
+            {
+                var map = ListeningByPort();
+                Listener l;
+                if (!map.TryGetValue(port, out l)) return null;
+                return Detail(l.Pid);
+            }
+            catch { return null; }
+        }
+
         public static Dictionary<int, Listener> ListeningByPort()
         {
             var map = new Dictionary<int, Listener>();

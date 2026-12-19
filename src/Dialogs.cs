@@ -91,6 +91,7 @@ namespace Saber
         {
             _runner = runner;
             _fixer = fixer;
+            Theme.SetupForm(this);
             Text = "环境自检";
             Font = Theme.F9;
             BackColor = Theme.Bg;
@@ -139,8 +140,8 @@ namespace Saber
             };
             _rows.Resize += delegate
             {
-                int w = _rows.ClientSize.Width - 36 - (VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
-                foreach (var row in _rowControls) row.Width = Math.Max(420, w);
+                int w = _rows.ClientSize.Width - Theme.S(_rows, 36) - (VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
+                foreach (var row in _rowControls) row.Width = Math.Max(Theme.S(_rows, 420), w);
             };
 
             var footer = new Panel { Dock = DockStyle.None, Height = 58, BackColor = Color.White };
@@ -164,13 +165,18 @@ namespace Saber
             var btnClose = new ModernButton { Text = "关闭", Size = new Size(80, 30), Font = Theme.F9 };
             btnClose.FillColor = Theme.Primary;
             btnClose.Click += delegate { Close(); };
+            _footer.TabStop = false;
+            btnRecheck.TabIndex = 0;
+            btnRecheck.AccessibleName = "重新检查环境";
+            btnClose.TabIndex = 1;
+            btnClose.AccessibleName = "关闭环境自检";
             footer.Controls.Add(_footer);
             footer.Controls.Add(btnRecheck);
             footer.Controls.Add(btnClose);
             footer.Resize += delegate
             {
-                btnClose.Location = new Point(footer.Width - 20 - btnClose.Width, 14);
-                btnRecheck.Location = new Point(btnClose.Left - 8 - btnRecheck.Width, 14);
+                btnClose.Location = new Point(footer.Width - Theme.S(footer, 20) - btnClose.Width, Theme.S(footer, 14));
+                btnRecheck.Location = new Point(btnClose.Left - Theme.S(footer, 8) - btnRecheck.Width, Theme.S(footer, 14));
             };
 
             Controls.Add(_rows);
@@ -188,15 +194,18 @@ namespace Saber
             {
                 _rows.AutoScrollPosition = new Point(0, 0);
             };
+            Theme.ApplyTestScale(this);
         }
 
         private void LayoutChrome(Control header, Control footer)
         {
             int w = ClientSize.Width;
             int h = ClientSize.Height;
-            header.SetBounds(0, 0, w, 84);
-            footer.SetBounds(0, h - 58, w, 58);
-            _rows.SetBounds(0, 84, w, Math.Max(0, h - 84 - 58));
+            int headerH = Theme.S(this, 84);
+            int footerH = Theme.S(this, 58);
+            header.SetBounds(0, 0, w, headerH);
+            footer.SetBounds(0, h - footerH, w, footerH);
+            _rows.SetBounds(0, headerH, w, Math.Max(0, h - headerH - footerH));
         }
 
         internal string DescribeLayout()
@@ -329,22 +338,22 @@ namespace Saber
                 Controls.Add(fix);
                 Resize += delegate
                 {
-                    fix.Location = new Point(Width - 104, 18);
-                    level.Location = new Point(Width - 158, 21);
-                    detail.Width = Math.Max(120, Width - 260);
+                    fix.Location = new Point(Width - Theme.S(this, 104), Theme.S(this, 18));
+                    level.Location = new Point(Width - Theme.S(this, 158), Theme.S(this, 21));
+                    detail.Width = Math.Max(Theme.S(this, 120), Width - Theme.S(this, 260));
                 };
             }
             else
             {
                 Resize += delegate
                 {
-                    level.Location = new Point(Width - 64, 21);
-                    detail.Width = Math.Max(120, Width - 120);
+                    level.Location = new Point(Width - Theme.S(this, 64), Theme.S(this, 21));
+                    detail.Width = Math.Max(Theme.S(this, 120), Width - Theme.S(this, 120));
                 };
             }
             Resize += delegate
             {
-                title.Width = Math.Max(120, Width - 200);
+                title.Width = Math.Max(Theme.S(this, 120), Width - Theme.S(this, 200));
             };
             var tip = new ToolTip();
             tip.SetToolTip(detail, item.Detail);
@@ -373,6 +382,7 @@ namespace Saber
         public SettingsForm(AppSettings current, string portSummary)
         {
             _draft = Clone(current);
+            Theme.SetupForm(this);
             Text = "设置";
             Font = Theme.F9;
             BackColor = Theme.Bg;
@@ -472,6 +482,8 @@ namespace Saber
             var btnComponents = new ModernButton { Text = "获取外部组件", Size = new Size(108, 30), Font = Theme.F9 };
             btnComponents.MakeOutline(Theme.Border, Theme.Primary);
             btnComponents.Click += delegate { OpenComponents(); };
+            btnDetect.AccessibleName = "自动检测组件路径";
+            btnComponents.AccessibleName = "获取外部组件";
             footer.Controls.Add(btnComponents);
             var btnCancel = new ModernButton { Text = "取消", Size = new Size(80, 30), Font = Theme.F9 };
             btnCancel.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
@@ -479,15 +491,17 @@ namespace Saber
             var btnSave = new ModernButton { Text = "保存", Size = new Size(80, 30), Font = Theme.F9 };
             btnSave.FillColor = Theme.Primary;
             btnSave.Click += delegate { SaveAndClose(); };
+            btnCancel.AccessibleName = "取消设置";
+            btnSave.AccessibleName = "保存设置";
             footer.Controls.Add(btnDetect);
             footer.Controls.Add(btnCancel);
             footer.Controls.Add(btnSave);
             footer.Resize += delegate
             {
-                btnSave.Location = new Point(footer.Width - 20 - btnSave.Width, 14);
-                btnCancel.Location = new Point(btnSave.Left - 8 - btnCancel.Width, 14);
-                btnDetect.Location = new Point(20, 14);
-                btnComponents.Location = new Point(btnDetect.Right + 8, 14);
+                btnSave.Location = new Point(footer.Width - Theme.S(footer, 20) - btnSave.Width, Theme.S(footer, 14));
+                btnCancel.Location = new Point(btnSave.Left - Theme.S(footer, 8) - btnCancel.Width, Theme.S(footer, 14));
+                btnDetect.Location = new Point(Theme.S(footer, 20), Theme.S(footer, 14));
+                btnComponents.Location = new Point(btnDetect.Right + Theme.S(footer, 8), Theme.S(footer, 14));
             };
 
             Controls.Add(scroll);
@@ -495,6 +509,7 @@ namespace Saber
             Controls.Add(header);
             CancelButton = btnCancel;
             AcceptButton = btnSave;
+            Theme.ApplyTestScale(this);
         }
 
         private static AppSettings Clone(AppSettings s)
@@ -583,6 +598,8 @@ namespace Saber
                     }
                 }
             };
+            box.AccessibleName = label + "路径";
+            btn.AccessibleName = "浏览 " + label + " 路径";
             table.Controls.Add(lbl, 0, row);
             table.Controls.Add(box, 1, row);
             table.Controls.Add(btn, 2, row);
@@ -595,6 +612,7 @@ namespace Saber
         {
             var chk = new CheckBox
             {
+                AccessibleRole = AccessibleRole.CheckButton,
                 Text = text,
                 Checked = value,
                 Font = Theme.F9,
@@ -761,10 +779,13 @@ namespace Saber
             Height = 66;
             Margin = new Padding(0, 0, 0, 8);
             Radius = 10;
+            AccessibleRole = AccessibleRole.Grouping;
+            AccessibleName = def.DisplayName;
             BackColor = Color.White;
 
             _check = new CheckBox
             {
+                AccessibleRole = AccessibleRole.CheckButton,
                 AutoSize = false,
                 Size = new Size(20, 20),
                 Location = new Point(12, 23),
@@ -831,6 +852,8 @@ namespace Saber
             _check.Visible = needCheck;
             if (!needCheck) _check.Checked = false;
 
+            _check.AccessibleName = "选择下载 " + st.Def.DisplayName;
+            _action.AccessibleName = "对 " + st.Def.DisplayName + " 执行操作";
             _badge.Text = BadgeText(st);
             _badge.ForeColor = BadgeColor(st);
             _title.Text = st.Def.DisplayName;
@@ -899,18 +922,18 @@ namespace Saber
         private void LayoutChildren()
         {
             if (_title == null || _detail == null || _badge == null || _check == null || _action == null) return;
-            int right = Width - 14;
+            int right = Width - Theme.S(this, 14);
             if (_actionVisible)
             {
                 _action.SetBounds(right - _action.Width, (Height - _action.Height) / 2, _action.Width, _action.Height);
-                right = _action.Left - 10;
+                right = _action.Left - Theme.S(this, 10);
             }
-            _badge.SetBounds(right - _badge.Width, 11, _badge.Width, 20);
-            int left = _check.Visible ? 42 : 18;
-            int textRight = _badge.Left - 10;
-            int textWidth = Math.Max(60, textRight - left);
-            _title.SetBounds(left, 9, textWidth, 20);
-            _detail.SetBounds(left, 31, textWidth, 18);
+            _badge.SetBounds(right - _badge.Width, Theme.S(this, 11), _badge.Width, Theme.S(this, 20));
+            int left = Theme.S(this, _check.Visible ? 42 : 18);
+            int textRight = _badge.Left - Theme.S(this, 10);
+            int textWidth = Math.Max(Theme.S(this, 60), textRight - left);
+            _title.SetBounds(left, Theme.S(this, 9), textWidth, Theme.S(this, 20));
+            _detail.SetBounds(left, Theme.S(this, 31), textWidth, Theme.S(this, 18));
         }
     }
 
@@ -945,6 +968,7 @@ namespace Saber
         {
             _settings = settings ?? new AppSettings();
             _rowsDefs = Setup.LoadCatalog(out _source);
+            Theme.SetupForm(this);
 
             Text = "首次使用 · 外部组件";
             Font = Theme.F9;
@@ -1023,15 +1047,19 @@ namespace Saber
             };
             _btnDoc = new ModernButton { Text = "打开安装说明", Size = new Size(112, 30), Font = Theme.F9 };
             _btnDoc.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
+            _btnDoc.AccessibleName = "打开外部组件安装说明";
             _btnDoc.Click += delegate { OpenGuide(); };
             _btnCancel = new ModernButton { Text = "取消下载", Size = new Size(88, 30), Font = Theme.F9, Visible = false };
             _btnCancel.MakeOutline(Theme.Border, Theme.Red);
+            _btnCancel.AccessibleName = "取消当前下载";
             _btnCancel.Click += delegate { CancelBatch(); };
             _btnAll = new ModernButton { Text = "一键下载全部", Size = new Size(114, 30), Font = Theme.F9 };
             _btnAll.MakeOutline(Theme.Border, Theme.Primary);
+            _btnAll.AccessibleName = "一键下载全部缺失的外部组件（语音包除外）";
             _btnAll.Click += delegate { StartBatch(CollectMissing(false)); };
             _btnSelected = new ModernButton { Text = "下载所选（0）", Size = new Size(118, 30), Font = Theme.F9 };
             _btnSelected.FillColor = Theme.Primary;
+            _btnSelected.AccessibleName = "下载选中的外部组件";
             _btnSelected.Click += delegate { StartBatch(CollectMissing(true)); };
             _footer.Controls.Add(_btnDoc);
             _footer.Controls.Add(_btnCancel);
@@ -1059,6 +1087,7 @@ namespace Saber
             Load += delegate { RefreshAll(); UpdateSummary(); UpdateButtons(); };
             Shown += delegate { if (!string.IsNullOrEmpty(_autoSpec)) BeginAutomation(); };
             FormClosing += OnClosing;
+            Theme.ApplyTestScale(this);
         }
 
         public void SetAutomation(string spec, string outPath)
@@ -1080,14 +1109,16 @@ namespace Saber
             int w = ClientSize.Width;
             int h = ClientSize.Height;
             if (w <= 0 || h <= 0) return;
-            _header.SetBounds(0, 0, w, 78);
-            _footer.SetBounds(0, h - 58, w, 58);
-            int progressH = _progressPanel.Visible ? 48 : 0;
-            _progressPanel.SetBounds(0, h - 58 - progressH, w, progressH);
-            _rowsPanel.SetBounds(0, 78, w, Math.Max(0, h - 78 - 58 - progressH));
-            _summary.Width = Math.Max(200, w - 48);
-            _progressLabel.Width = Math.Max(200, w - 44);
-            _bar.Width = Math.Max(200, w - 44);
+            int hh = Theme.S(this, 78);
+            int fh = Theme.S(this, 58);
+            _header.SetBounds(0, 0, w, hh);
+            _footer.SetBounds(0, h - fh, w, fh);
+            int progressH = _progressPanel.Visible ? Theme.S(this, 48) : 0;
+            _progressPanel.SetBounds(0, h - fh - progressH, w, progressH);
+            _rowsPanel.SetBounds(0, hh, w, Math.Max(0, h - hh - fh - progressH));
+            _summary.Width = Math.Max(Theme.S(this, 200), w - Theme.S(this, 48));
+            _progressLabel.Width = Math.Max(Theme.S(this, 200), w - Theme.S(this, 44));
+            _bar.Width = Math.Max(Theme.S(this, 200), w - Theme.S(this, 44));
             LayoutFooter();
             LayoutRows();
         }
@@ -1096,23 +1127,24 @@ namespace Saber
         {
             int w = _footer.Width;
             if (w <= 0) return;
-            int right = w - 20;
-            _btnSelected.Location = new Point(right - _btnSelected.Width, 14);
-            right = _btnSelected.Left - 8;
-            _btnAll.Location = new Point(right - _btnAll.Width, 14);
-            right = _btnAll.Left - 8;
+            int right = w - Theme.S(_footer, 20);
+            _btnSelected.Location = new Point(right - _btnSelected.Width, Theme.S(_footer, 14));
+            right = _btnSelected.Left - Theme.S(_footer, 8);
+            _btnAll.Location = new Point(right - _btnAll.Width, Theme.S(_footer, 14));
+            right = _btnAll.Left - Theme.S(_footer, 8);
             if (_btnCancel.Visible)
             {
-                _btnCancel.Location = new Point(right - _btnCancel.Width, 14);
-                right = _btnCancel.Left - 8;
+                _btnCancel.Location = new Point(right - _btnCancel.Width, Theme.S(_footer, 14));
+                right = _btnCancel.Left - Theme.S(_footer, 8);
             }
-            _btnDoc.Location = new Point(20, 14);
+            _btnDoc.Location = new Point(Theme.S(_footer, 20), Theme.S(_footer, 14));
         }
 
         private void LayoutRows()
         {
-            int width = _rowsPanel.ClientSize.Width - 36 - SystemInformation.VerticalScrollBarWidth;
-            if (width < 420) width = 420;
+            int width = _rowsPanel.ClientSize.Width - Theme.S(_rowsPanel, 36) - SystemInformation.VerticalScrollBarWidth;
+            int minWidth = Theme.S(_rowsPanel, 420);
+            if (width < minWidth) width = minWidth;
             foreach (var row in _rows) row.Width = width;
         }
 
@@ -1537,7 +1569,7 @@ namespace Saber
                         catch { }
                     }
                 }
-                OpenUrl("https://github.com/laiiv-art/snowluma-qqbot-console/blob/main/docs/%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8.md");
+                OpenUrl("https://github.com/laiiv-art/qq-yangyu-console/blob/main/docs/%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8.md");
             }
             catch (Exception ex)
             {
@@ -1553,6 +1585,346 @@ namespace Saber
                 e.Cancel = true;
                 _closeRequested = true;
                 CancelBatch();
+            }
+        }
+    }
+
+
+    /// <summary>检查更新窗：只读检查程序新版本与外部组件清单，不自动下载安装。</summary>
+    internal class UpdateDialog : Form, IShotReady
+    {
+        private readonly Label _appStatus;
+        private readonly Label _appDetail;
+        private readonly Label _catStatus;
+        private readonly Label _catDetail;
+        private readonly ModernButton _btnOpen;
+        private readonly ModernButton _btnRefresh;
+        private readonly ModernButton _btnClose;
+        private readonly Panel _content;
+        private UpdateInfo _lastUpdate;
+        private bool _busy;
+
+        public UpdateDialog()
+        {
+            Theme.SetupForm(this);
+            Text = "检查更新";
+            Font = Theme.F9;
+            BackColor = Color.White;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            ShowIcon = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(640, 382);
+
+            var header = new Panel { BackColor = Color.White, Dock = DockStyle.Top, Height = 76 };
+            header.Paint += delegate(object s2, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1))
+                    e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+            };
+            var title = new Label
+            {
+                Text = "检查更新",
+                Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold),
+                ForeColor = Theme.Text, BackColor = Color.White,
+                AutoSize = false, Location = new Point(20, 14), Size = new Size(560, 30)
+            };
+            var subtitle = new Label
+            {
+                Text = "只检查 GitHub 公开信息，不会自动下载或安装。",
+                Font = Theme.F85, ForeColor = Theme.Muted, BackColor = Color.White,
+                AutoSize = false, Location = new Point(20, 46), Size = new Size(580, 20)
+            };
+            header.Controls.Add(title);
+            header.Controls.Add(subtitle);
+
+            _content = new Panel { BackColor = Color.FromArgb(245, 246, 248), Dock = DockStyle.Fill };
+
+            var cardApp = new Panel { BackColor = Color.White, Location = new Point(20, 14), Size = new Size(600, 112) };
+            cardApp.Paint += delegate(object s2, PaintEventArgs e) { using (var pen = new Pen(Theme.Border, 1)) e.Graphics.DrawRectangle(pen, 0, 0, cardApp.Width - 1, cardApp.Height - 1); };
+            var l1 = new Label { Text = "程序版本", Font = Theme.F9B, ForeColor = Theme.Text, BackColor = Color.White, AutoSize = false, Location = new Point(16, 12), Size = new Size(200, 22) };
+            _appStatus = new Label { Text = "正在检查…", Font = Theme.F9, ForeColor = Theme.Muted, BackColor = Color.White, AutoSize = false, AutoEllipsis = true, Location = new Point(16, 40), Size = new Size(440, 22) };
+            _appDetail = new Label { Text = "", Font = Theme.F85, ForeColor = Theme.Muted, BackColor = Color.White, AutoSize = false, AutoEllipsis = true, Location = new Point(16, 68), Size = new Size(440, 20) };
+            _btnOpen = new ModernButton { Text = "打开发布页", Size = new Size(112, 30), Font = Theme.F9 };
+            _btnOpen.MakeOutline(Theme.Border, Theme.Primary);
+            _btnOpen.Location = new Point(470, 40);
+            _btnOpen.AccessibleName = "打开发布页";
+            _btnOpen.Click += delegate { OpenReleasePage(); };
+            cardApp.Controls.Add(l1);
+            cardApp.Controls.Add(_appStatus);
+            cardApp.Controls.Add(_appDetail);
+            cardApp.Controls.Add(_btnOpen);
+
+            var cardCat = new Panel { BackColor = Color.White, Location = new Point(20, 140), Size = new Size(600, 112) };
+            cardCat.Paint += delegate(object s2, PaintEventArgs e) { using (var pen = new Pen(Theme.Border, 1)) e.Graphics.DrawRectangle(pen, 0, 0, cardCat.Width - 1, cardCat.Height - 1); };
+            var l2 = new Label { Text = "外部组件清单", Font = Theme.F9B, ForeColor = Theme.Text, BackColor = Color.White, AutoSize = false, Location = new Point(16, 12), Size = new Size(220, 22) };
+            _catStatus = new Label { Text = "正在读取…", Font = Theme.F9, ForeColor = Theme.Muted, BackColor = Color.White, AutoSize = false, AutoEllipsis = true, Location = new Point(16, 40), Size = new Size(440, 22) };
+            _catDetail = new Label { Text = "", Font = Theme.F85, ForeColor = Theme.Muted, BackColor = Color.White, AutoSize = false, AutoEllipsis = true, Location = new Point(16, 68), Size = new Size(440, 20) };
+            _btnRefresh = new ModernButton { Text = "刷新清单", Size = new Size(112, 30), Font = Theme.F9 };
+            _btnRefresh.MakeOutline(Theme.Border, Theme.Primary);
+            _btnRefresh.Location = new Point(470, 40);
+            _btnRefresh.AccessibleName = "刷新外部组件清单";
+            _btnRefresh.Click += delegate { RefreshCatalogAsync(); };
+            cardCat.Controls.Add(l2);
+            cardCat.Controls.Add(_catStatus);
+            cardCat.Controls.Add(_catDetail);
+            cardCat.Controls.Add(_btnRefresh);
+
+            _content.Controls.Add(cardApp);
+            _content.Controls.Add(cardCat);
+
+            var footer = new Panel { BackColor = Color.White, Dock = DockStyle.Bottom, Height = 58 };
+            footer.Paint += delegate(object s2, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+            };
+            var tip = new Label
+            {
+                Text = "新版本需手动到发布页下载；清单刷新只更新组件下载地址与校验值。",
+                Font = Theme.F85, ForeColor = Theme.Muted, BackColor = Color.White,
+                AutoSize = false, AutoEllipsis = true, Location = new Point(20, 20), Size = new Size(460, 20)
+            };
+            _btnClose = new ModernButton { Text = "关闭", Size = new Size(88, 30), Font = Theme.F9 };
+            _btnClose.FillColor = Theme.Primary;
+            _btnClose.Location = new Point(532, 14);
+            _btnClose.AccessibleName = "关闭检查更新窗口";
+            _btnClose.Click += delegate { Close(); };
+            footer.Controls.Add(tip);
+            footer.Controls.Add(_btnClose);
+
+            Controls.Add(_content);
+            Controls.Add(footer);
+            Controls.Add(header);
+            CancelButton = _btnClose;
+
+            UpdateCatalogStatus();
+            Shown += delegate { CheckAppAsync(); };
+            FormClosing += delegate { _busy = true; };
+            Theme.ApplyTestScale(this);
+        }
+
+        public void PrepareForShot()
+        {
+            CheckAppSync();
+            UpdateCatalogStatus();
+        }
+
+        private void CheckAppAsync()
+        {
+            if (_busy) return;
+            _appStatus.Text = "正在检查…";
+            _appStatus.ForeColor = Theme.Muted;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                var info = Setup.CheckForUpdate();
+                Ui(delegate { ApplyUpdate(info); });
+            });
+        }
+
+        private void CheckAppSync()
+        {
+            _appStatus.Text = "正在检查…";
+            Application.DoEvents();
+            ApplyUpdate(Setup.CheckForUpdate());
+        }
+
+        private void ApplyUpdate(UpdateInfo info)
+        {
+            _lastUpdate = info;
+            if (info == null) return;
+            if (!info.Ok)
+            {
+                _appStatus.Text = info.Message;
+                _appStatus.ForeColor = Theme.Red;
+                _appDetail.Text = "可手动到发布页查看最新版本。";
+                _btnOpen.Enabled = true;
+                return;
+            }
+            _btnOpen.Enabled = true;
+            if (info.HasUpdate)
+            {
+                _appStatus.Text = "发现新版本 " + info.Tag + "（当前 v" + info.CurrentVersion + "）";
+                _appStatus.ForeColor = Theme.Primary;
+                string notes = (info.Notes ?? "").Replace("\\r", " ").Replace("\\n", " ").Replace("\r", " ").Replace("\n", " ");
+                if (notes.Length > 70) notes = notes.Substring(0, 70) + "…";
+                _appDetail.Text = string.IsNullOrEmpty(notes) ? "详情与下载见发布页。" : notes;
+                _btnOpen.Text = "打开发布页";
+            }
+            else
+            {
+                _appStatus.Text = "已是最新版本（当前 v" + info.CurrentVersion + "）";
+                _appStatus.ForeColor = Theme.Green;
+                _appDetail.Text = "发布页：" + info.Url;
+                _btnOpen.Text = "打开发布页";
+            }
+        }
+
+        private void UpdateCatalogStatus()
+        {
+            var info = Setup.LoadCatalogInfo();
+            string upd = string.IsNullOrEmpty(info.Updated) ? "updated 未标注" : "updated " + info.Updated;
+            _catStatus.Text = upd + " · " + info.Components.Count + " 项组件";
+            _catStatus.ForeColor = string.IsNullOrEmpty(info.Updated) ? Theme.Muted : Theme.Green;
+            string src = "内置清单";
+            if (info.FromCache) src = "缓存清单（" + info.Source + "）";
+            else if (!string.IsNullOrEmpty(info.Source) && info.Source != "内置清单" && !info.Source.StartsWith("备用列表")) src = "自定义清单（" + info.Source + "）";
+            else if (info.Source.StartsWith("备用列表")) src = info.Source;
+            _catDetail.Text = "来源：" + src;
+        }
+
+        private void RefreshCatalogAsync()
+        {
+            if (_busy) return;
+            _busy = true;
+            _btnRefresh.Enabled = false;
+            _catDetail.Text = "正在刷新清单…";
+            _catDetail.ForeColor = Theme.Muted;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                bool ok = Setup.RefreshCatalog(out msg);
+                Ui(delegate
+                {
+                    _busy = false;
+                    _btnRefresh.Enabled = true;
+                    UpdateCatalogStatus();
+                    if (!ok)
+                    {
+                        _catDetail.Text = msg;
+                        _catDetail.ForeColor = Theme.Red;
+                    }
+                    else
+                    {
+                        _catDetail.Text = msg;
+                        _catDetail.ForeColor = Theme.Green;
+                    }
+                });
+            });
+        }
+
+        private void OpenReleasePage()
+        {
+            string url = (_lastUpdate != null && !string.IsNullOrEmpty(_lastUpdate.Url)) ? _lastUpdate.Url : Setup.DefaultReleasePage;
+            if (!Setup.IsSafeRemoteUrl(url)) return;
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch { }
+        }
+
+        private void Ui(Action action)
+        {
+            if (IsDisposed) return;
+            try
+            {
+                if (InvokeRequired) BeginInvoke(action);
+                else action();
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>DSH 候选选择窗：多个强候选或仅有弱候选时让用户手动选择。</summary>
+    internal class DshPickerDialog : Form
+    {
+        private readonly ListBox _list;
+        private DshCandidate _result;
+
+        private class Item
+        {
+            public DshCandidate Candidate;
+            public override string ToString() { return Candidate.Describe(); }
+        }
+
+        private DshPickerDialog(IWin32Window owner, List<DshCandidate> candidates, bool multiple)
+        {
+            Theme.SetupForm(this);
+            Text = "选择 DSH 实例";
+            Font = Theme.F9;
+            BackColor = Color.White;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            ShowIcon = false;
+            StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            ClientSize = new Size(620, 330);
+
+            var title = new Label
+            {
+                Text = multiple ? "发现多个可确认的 DSH 实例" : "只发现待确认的 DSH 候选",
+                Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold),
+                ForeColor = Theme.Text,
+                BackColor = Color.White,
+                AutoSize = false,
+                Location = new Point(20, 16),
+                Size = new Size(580, 26)
+            };
+            var hint = new Label
+            {
+                Text = multiple ? "请选择要连接的实例（不会自动切换到其他实例）：" : "未能确认进程身份，请确认后再选择要连接的地址：",
+                Font = Theme.F85,
+                ForeColor = Theme.Muted,
+                BackColor = Color.White,
+                AutoSize = false,
+                Location = new Point(20, 46),
+                Size = new Size(580, 22)
+            };
+            _list = new ListBox
+            {
+                Font = Theme.F9,
+                Location = new Point(20, 76),
+                Size = new Size(580, 190),
+                IntegralHeight = false,
+                AccessibleName = "DSH 候选"
+            };
+            foreach (var c in candidates)
+                _list.Items.Add(new Item { Candidate = c });
+            if (_list.Items.Count > 0) _list.SelectedIndex = 0;
+            _list.DoubleClick += delegate { AcceptChoice(); };
+
+            var btnOk = new ModernButton { Text = "连接此实例", Size = new Size(104, 32), Font = Theme.F9 };
+            btnOk.FillColor = Theme.Primary;
+            btnOk.Click += delegate { AcceptChoice(); };
+            var btnCancel = new ModernButton { Text = "取消", Size = new Size(80, 32), Font = Theme.F9 };
+            btnCancel.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
+            btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            btnOk.Location = new Point(620 - 20 - btnOk.Width, 330 - 20 - btnOk.Height);
+            btnCancel.Location = new Point(btnOk.Left - 10 - btnCancel.Width, btnOk.Top);
+
+            Controls.Add(title);
+            Controls.Add(hint);
+            Controls.Add(_list);
+            Controls.Add(btnOk);
+            Controls.Add(btnCancel);
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+            btnOk.AccessibleName = "连接所选 DSH 实例";
+            btnCancel.AccessibleName = "取消选择 DSH 实例";
+            Theme.ApplyTestScale(this);
+        }
+
+        private void AcceptChoice()
+        {
+            var item = _list.SelectedItem as Item;
+            if (item != null) _result = item.Candidate;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        internal static DshPickerDialog CreateForShot(List<DshCandidate> candidates, bool multiple)
+        {
+            return new DshPickerDialog(null, candidates, multiple);
+        }
+
+        public static DshCandidate Pick(IWin32Window owner, List<DshCandidate> candidates, bool multiple)
+        {
+            if (candidates == null || candidates.Count == 0) return null;
+            using (var d = new DshPickerDialog(owner, candidates, multiple))
+            {
+                d.ShowDialog(owner);
+                return d._result;
             }
         }
     }

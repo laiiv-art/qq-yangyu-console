@@ -70,53 +70,149 @@ namespace Saber
         public string Message = "";
     }
 
+    internal class CatalogInfo
+    {
+        public List<ComponentDef> Components = new List<ComponentDef>();
+        public string Updated = "";
+        public string CatalogUrl = "";
+        public string Source = "";
+        public bool FromCache;
+    }
+
+    internal class UpdateInfo
+    {
+        public bool Ok;
+        public bool HasUpdate;
+        public string Tag = "";
+        public string Version = "";
+        public string Url = "";
+        public string Notes = "";
+        public string PublishedAt = "";
+        public string Message = "";
+        public string CurrentVersion = "";
+    }
+
     // 外部组件清单 + 下载 / 校验 / 解压。界面只用这里的 Composition；UI 在 Dialogs.cs。
     internal static class Setup
     {
         public const string ResourceName = "SnowLuma.Components.json";
+        public const int MaxManifestBytes = 512 * 1024;
+        public const string DefaultUpdateApi = "https://api.github.com/repos/laiiv-art/qq-yangyu-console/releases/latest";
+        public const string DefaultReleasePage = "https://github.com/laiiv-art/qq-yangyu-console/releases";
+        public const string DefaultCatalogUrl = "https://raw.githubusercontent.com/laiiv-art/qq-yangyu-console/main/components.json";
+
+        public static string CacheManifestPath
+        {
+            get { return Path.Combine(SettingsStore.CacheDir, "components.json"); }
+        }
 
         // ───────────── 清单 ─────────────
         public static List<ComponentDef> LoadCatalog(out string source)
         {
-            source = "内置清单";
-            string json = null;
-            var env = Environment.GetEnvironmentVariable("SNOWLUMA_COMPONENTS_JSON");
+            var info = LoadCatalogInfo();
+            source = info.Source;
+            return info.Components;
+        }
+
+        public static CatalogInfo LoadCatalogInfo()
+        {
+            string env = Environment.GetEnvironmentVariable("SNOWLUMA_COMPONENTS_JSON");
             if (string.IsNullOrEmpty(env)) env = Environment.GetEnvironmentVariable("SABER_COMPONENTS_JSON");
             if (!string.IsNullOrEmpty(env) && File.Exists(env))
             {
-                try { json = File.ReadAllText(env, Encoding.UTF8); source = env; }
-                catch { json = null; }
-            }
-            if (json == null)
-            {
                 try
                 {
-                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
-                    {
-                        if (s != null)
-                            using (var r = new StreamReader(s, Encoding.UTF8)) json = r.ReadToEnd();
-                    }
-                }
-                catch { json = null; }
-            }
-            if (!string.IsNullOrEmpty(json))
-            {
-                try
-                {
-                    var list = ParseCatalog(json);
-                    if (list.Count > 0) return list;
+                    var fromEnv = ParseCatalogInfo(File.ReadAllText(env, Encoding.UTF8), false);
+                    if (fromEnv.Components.Count > 0) { fromEnv.Source = env; return fromEnv; }
                 }
                 catch { }
-                source = "备用列表（清单解析失败）";
+                return FallbackInfo("备用列表（清单解析失败）");
             }
-            else source = "备用列表（未找到清单）";
-            return Fallback();
+
+            CatalogInfo embedded = null;
+            try
+            {
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
+                {
+                    if (s != null)
+                        using (var r = new StreamReader(s, Encoding.UTF8))
+                        {
+                            var parsed = ParseCatalogInfo(r.ReadToEnd(), false);
+                            if (parsed.Components.Count > 0) { parsed.Source = "内置清单"; embedded = parsed; }
+                        }
+                }
+            }
+            catch { embedded = null; }
+
+            CatalogInfo cached = null;
+            try
+            {
+                string cachePath = CacheManifestPath;
+                if (File.Exists(cachePath))
+                {
+                    var parsed = ParseCatalogInfo(File.ReadAllText(cachePath, Encoding.UTF8), true);
+                    parsed.Source = cachePath;
+                    parsed.FromCache = true;
+                    cached = parsed;
+                }
+            }
+            catch { cached = null; }
+
+            if (cached != null)
+            {
+                if (embedded == null) return cached;
+                if (CompareCatalogUpdated(cached.Updated, embedded.Updated) >= 0) return cached;
+            }
+            if (embedded != null) return embedded;
+            return FallbackInfo("备用列表（未找到清单）");
+        }
+
+        private static CatalogInfo FallbackInfo(string source)
+        {
+            var info = new CatalogInfo();
+            info.Components = Fallback();
+            info.Source = source;
+            info.CatalogUrl = DefaultCatalogUrl;
+            return info;
+        }
+
+        private static List<ComponentDef> Fallback()
+        {
+            var list = new List<ComponentDef>();
+            list.Add(Manual("dsh", "DeepSeek Harness", "DSH", "本地 Agent 运行时（桌面端）", "https://github.com/deepseek-ai/deepseek-harness/releases", "%LOCALAPPDATA%\\Programs\\DeepSeek Harness", new[] { "resources\\app.asar" }, 312770288));
+            list.Add(Manual("node", "Node.js", "Node", "JavaScript 运行时（桥接依赖，要求 ≥ 22.13）", "https://nodejs.org/en/download", "%USERPROFILE%\\Apps\\nodejs", new[] { "node.exe" }, 35732120));
+            list.Add(Manual("snowluma", "SnowLuma", "", "QQ 协议端（OneBot，WebUI 5099）", "https://github.com/TomyJan/SnowLuma/releases/tag/v2.4.2", "%USERPROFILE%\\Apps\\SnowLuma", new[] { "index.mjs", "node.exe" }, 43361462));
+            list.Add(Manual("surfcore", "SurfCore", "", "QQ ↔ DSH 消息桥接（:3100）", "https://github.com/Mieksido/surfcore", "%USERPROFILE%\\surfcore", new[] { "src\\bridge.js" }, 13762439));
+            list.Add(Manual("voice-pack", "语音包", "SurfVoiceLocal", "voxd + GPT-SoVITS + 模型（约 7.3 GB）", "https://github.com/Mieksido/surfvoicelocal/releases/tag/v0.1.0", "%USERPROFILE%\\surfcore\\state\\voice-packs\\voice-local", new[] { ".venv\\Scripts\\pythonw.exe", ".venv-gsv\\Scripts\\pythonw.exe", "vendor\\GPT-SoVITS\\code\\api_v2.py", "config.toml" }, 0));
+            return list;
+        }
+
+        public static CatalogInfo ParseCatalogInfo(string json, bool strict)
+        {
+            if (json == null) throw new InvalidOperationException("清单内容为空");
+            if (Encoding.UTF8.GetByteCount(json) > MaxManifestBytes) throw new InvalidOperationException("清单文件超过 512 KB 上限");
+            var info = new CatalogInfo();
+            var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+            if (root == null) throw new InvalidOperationException("清单格式不对（根节点应为 JSON 对象）");
+            info.Updated = Str(root, "updated");
+            info.CatalogUrl = Str(root, "catalogUrl");
+            info.Components = ParseComponents(root);
+            if (strict)
+            {
+                string error;
+                if (!ValidateCatalog(info, out error)) throw new InvalidOperationException(error);
+            }
+            return info;
         }
 
         private static List<ComponentDef> ParseCatalog(string json)
         {
+            return ParseCatalogInfo(json, false).Components;
+        }
+
+        private static List<ComponentDef> ParseComponents(Dictionary<string, object> root)
+        {
             var list = new List<ComponentDef>();
-            var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
             if (root == null) return list;
             object raw;
             if (!root.TryGetValue("components", out raw)) return list;
@@ -153,6 +249,297 @@ namespace Saber
                 if (c.Id.Length > 0) list.Add(c);
             }
             return list;
+        }
+
+        public static bool IsSafeRemoteUrl(string url)
+        {
+            Uri u;
+            if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out u)) return false;
+            if (!string.IsNullOrEmpty(u.UserInfo)) return false;
+            if (u.Scheme == Uri.UriSchemeHttps) return true;
+            if (u.Scheme == Uri.UriSchemeHttp && u.IsLoopback) return true;
+            return false;
+        }
+
+        private static bool IsSimpleId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length > 32) return false;
+            if (!(id[0] >= 'a' && id[0] <= 'z') && !(id[0] >= '0' && id[0] <= '9')) return false;
+            foreach (char c in id)
+                if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+            return true;
+        }
+
+        private static bool IsSafeRelativePath(string p)
+        {
+            if (string.IsNullOrEmpty(p) || Path.IsPathRooted(p)) return false;
+            if (p.Contains("..") || p.Contains(":")) return false;
+            return true;
+        }
+
+        private static bool IsValidHash(string value, int hexLen, int rawBytes)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            string v = value.Trim();
+            if (v.Length == hexLen && IsHex(v)) return true;
+            if (rawBytes > 0)
+            {
+                try { return Convert.FromBase64String(v).Length == rawBytes; }
+                catch { return false; }
+            }
+            return false;
+        }
+
+        public static bool ValidateCatalog(CatalogInfo info, out string error)
+        {
+            error = null;
+            if (info == null) { error = "清单为空"; return false; }
+            DateTime updated;
+            if (string.IsNullOrEmpty(info.Updated) || !DateTime.TryParse(info.Updated, out updated))
+            { error = "清单 updated 字段缺失或格式不对（需要日期，例如 2026-12-20）"; return false; }
+            if (string.IsNullOrEmpty(info.CatalogUrl) || !IsSafeRemoteUrl(info.CatalogUrl))
+            { error = "清单 catalogUrl 缺失或不安全（必须为 https，测试时允许本机 HTTP）"; return false; }
+            if (info.Components == null || info.Components.Count == 0) { error = "清单没有组件"; return false; }
+            if (info.Components.Count > 50) { error = "清单组件过多"; return false; }
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in info.Components)
+            {
+                if (c == null || !IsSimpleId(c.Id)) { error = "组件 id 不合法：" + (c == null ? "" : c.Id); return false; }
+                if (!ids.Add(c.Id)) { error = "组件 id 重复：" + c.Id; return false; }
+                if (string.IsNullOrEmpty(c.Name) || string.IsNullOrEmpty(c.Role) || string.IsNullOrEmpty(c.Version) || string.IsNullOrEmpty(c.License))
+                { error = "组件 " + c.Id + " 缺少 name/role/version/license"; return false; }
+                if (string.IsNullOrEmpty(c.InstallDir)) { error = "组件 " + c.Id + " 缺少 installDir"; return false; }
+                if (c.ExpectFiles == null || c.ExpectFiles.Count == 0) { error = "组件 " + c.Id + " 缺少 expectFiles"; return false; }
+                foreach (var f in c.ExpectFiles)
+                    if (!IsSafeRelativePath(f)) { error = "组件 " + c.Id + " 的 expectFiles 路径不安全：" + f; return false; }
+                foreach (var port in c.Ports)
+                    if (port <= 0 || port > 65535) { error = "组件 " + c.Id + " 端口不合法：" + port; return false; }
+                string kind = (c.Kind ?? "").ToLowerInvariant();
+                if (kind != "archive" && kind != "installer" && kind != "manual")
+                { error = "组件 " + c.Id + " kind 不合法：" + c.Kind; return false; }
+                if (kind == "manual")
+                {
+                    if (string.IsNullOrEmpty(c.DownloadPage) || !IsSafeRemoteUrl(c.DownloadPage))
+                    { error = "手动组件 " + c.Id + " 缺少安全的 downloadPage"; return false; }
+                    if (c.SizeBytes < 0) { error = "组件 " + c.Id + " sizeBytes 不合法"; return false; }
+                    continue;
+                }
+                if (string.IsNullOrEmpty(c.AssetUrl) || !IsSafeRemoteUrl(c.AssetUrl))
+                { error = "组件 " + c.Id + " 的下载地址缺失或不安全（必须为 https，测试时允许本机 HTTP）"; return false; }
+                if (string.IsNullOrEmpty(c.FileName) || c.FileName.IndexOfAny(new[] { '/', '\\' }) >= 0 || c.FileName.Contains(".."))
+                { error = "组件 " + c.Id + " 的 fileName 不合法"; return false; }
+                bool shaOk = IsValidHash(c.Sha256, 64, 32);
+                bool sha512Ok = IsValidHash(c.Sha512, 128, 64);
+                if (!shaOk && !sha512Ok) { error = "组件 " + c.Id + " 缺少有效的 sha256/sha512 校验值"; return false; }
+                if (c.SizeBytes <= 0) { error = "组件 " + c.Id + " 缺少有效的 sizeBytes"; return false; }
+            }
+            return true;
+        }
+
+        public static int CompareCatalogUpdated(string a, string b)
+        {
+            DateTime da, db;
+            bool oka = DateTime.TryParse(a, out da);
+            bool okb = DateTime.TryParse(b, out db);
+            if (!oka && !okb) return 0;
+            if (!oka) return -1;
+            if (!okb) return 1;
+            return da.CompareTo(db);
+        }
+
+        public static bool RefreshCatalog(out string message)
+        {
+            message = "";
+            try
+            {
+                var current = LoadCatalogInfo();
+                string url = current.CatalogUrl;
+                if (string.IsNullOrEmpty(url)) url = DefaultCatalogUrl;
+                if (!IsSafeRemoteUrl(url)) { message = "刷新清单失败：更新地址不安全（必须为 https，测试时允许本机 HTTP）"; return false; }
+                string body, err;
+                if (!DownloadText(url, MaxManifestBytes, 15000, out body, out err))
+                {
+                    message = "刷新清单失败：" + err;
+                    return false;
+                }
+                CatalogInfo fresh = ParseCatalogInfo(body, true);
+                if (!string.IsNullOrEmpty(current.Updated))
+                {
+                    int cmp = CompareCatalogUpdated(fresh.Updated, current.Updated);
+                    if (cmp < 0)
+                    {
+                        message = "拒绝降级：服务器清单 updated=" + fresh.Updated + " 早于本地 " + current.Updated;
+                        return false;
+                    }
+                    if (cmp == 0)
+                    {
+                        message = "清单已是最新（updated=" + fresh.Updated + "）";
+                        return true;
+                    }
+                }
+                string cachePath = CacheManifestPath;
+                Directory.CreateDirectory(Path.GetDirectoryName(cachePath));
+                string tmp = cachePath + ".tmp-" + Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N");
+                File.WriteAllText(tmp, body, new UTF8Encoding(false));
+                if (File.Exists(cachePath)) File.Replace(tmp, cachePath, null);
+                else File.Move(tmp, cachePath);
+                Log.App("[清单] 已更新 updated=" + fresh.Updated + " · " + fresh.Components.Count + " 项 · 来源 " + url);
+                message = "清单已更新（updated=" + fresh.Updated + " · " + fresh.Components.Count + " 项）";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "刷新清单失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        public static UpdateInfo CheckForUpdate()
+        {
+            var r = new UpdateInfo();
+            r.CurrentVersion = CurrentVersion();
+            try
+            {
+                string url = Environment.GetEnvironmentVariable("SNOWLUMA_UPDATE_API");
+                if (string.IsNullOrEmpty(url)) url = DefaultUpdateApi;
+                if (!IsSafeRemoteUrl(url))
+                {
+                    r.Message = "检查更新失败：更新地址不安全（必须为 https，测试时允许本机 HTTP）";
+                    return r;
+                }
+                string body, err;
+                if (!DownloadText(url, 256 * 1024, 15000, out body, out err, true))
+                {
+                    r.Message = "检查更新失败：" + err;
+                    return r;
+                }
+                var root = new JavaScriptSerializer().DeserializeObject(body) as Dictionary<string, object>;
+                if (root == null) { r.Message = "检查更新失败：返回内容不是 JSON 对象"; return r; }
+                r.Tag = ObjStr(root, "tag_name");
+                r.Url = ObjStr(root, "html_url");
+                r.Notes = ObjStr(root, "body");
+                r.PublishedAt = ObjStr(root, "published_at");
+                string ver = r.Tag.Trim();
+                if (ver.StartsWith("v") || ver.StartsWith("V")) ver = ver.Substring(1);
+                r.Version = ver;
+                if (string.IsNullOrEmpty(ver)) { r.Message = "检查更新失败：返回里没有 tag_name"; return r; }
+                if (string.IsNullOrEmpty(r.Url) || !IsSafeRemoteUrl(r.Url)) r.Url = DefaultReleasePage;
+                r.Ok = true;
+                r.HasUpdate = CompareVersions(ver, r.CurrentVersion) > 0;
+                r.Message = r.HasUpdate
+                    ? "发现新版本 " + r.Tag + "（当前 v" + r.CurrentVersion + "）"
+                    : "已是最新版本（当前 v" + r.CurrentVersion + "）";
+                Log.App("[更新] " + r.Message);
+                return r;
+            }
+            catch (Exception ex)
+            {
+                r.Message = "检查更新失败：" + ex.Message;
+                return r;
+            }
+        }
+
+        private static string ObjStr(Dictionary<string, object> d, string key)
+        {
+            object v;
+            if (!d.TryGetValue(key, out v) || v == null) return "";
+            return Convert.ToString(v);
+        }
+
+        public static string CurrentVersion()
+        {
+            try
+            {
+                var v = Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null)
+                {
+                    string s = v.Major + "." + v.Minor + "." + v.Build;
+                    return s;
+                }
+            }
+            catch { }
+            return "0.0.0";
+        }
+
+        public static int CompareVersions(string a, string b)
+        {
+            var pa = ParseVersion(a);
+            var pb = ParseVersion(b);
+            for (int i = 0; i < 3; i++)
+            {
+                int c = pa[i].CompareTo(pb[i]);
+                if (c != 0) return c;
+            }
+            bool preA = IsPrerelease(a), preB = IsPrerelease(b);
+            if (preA != preB) return preA ? -1 : 1;
+            return string.CompareOrdinal((a ?? "").ToLowerInvariant(), (b ?? "").ToLowerInvariant());
+        }
+
+        private static int[] ParseVersion(string s)
+        {
+            var nums = new int[3];
+            if (string.IsNullOrEmpty(s)) return nums;
+            string t = s.Trim();
+            if (t.StartsWith("v") || t.StartsWith("V")) t = t.Substring(1);
+            int cut = t.IndexOfAny(new[] { '-', '+', ' ' });
+            if (cut >= 0) t = t.Substring(0, cut);
+            var parts = t.Split('.');
+            for (int i = 0; i < 3 && i < parts.Length; i++) int.TryParse(parts[i], out nums[i]);
+            return nums;
+        }
+
+        private static bool IsPrerelease(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            return s.IndexOf('-') >= 0;
+        }
+
+        private static bool DownloadText(string url, int maxBytes, int timeoutMs, out string body, out string error, bool githubApi = false)
+        {
+            body = null; error = null;
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; }
+            catch { }
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.UserAgent = "SnowLumaConsole/1.5";
+                req.Accept = githubApi ? "application/vnd.github+json" : "application/json";
+                req.Proxy = null;
+                req.AllowAutoRedirect = true;
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                req.KeepAlive = false;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if ((int)resp.StatusCode != 200) { error = "HTTP " + (int)resp.StatusCode; return false; }
+                    if (resp.ContentLength > maxBytes) { error = "内容超过 " + (maxBytes / 1024) + " KB 上限"; return false; }
+                    using (var input = resp.GetResponseStream())
+                    using (var ms = new MemoryStream())
+                    {
+                        var buf = new byte[16384];
+                        int n;
+                        while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            if (ms.Length + n > maxBytes) { error = "内容超过 " + (maxBytes / 1024) + " KB 上限"; return false; }
+                            ms.Write(buf, 0, n);
+                        }
+                        body = Encoding.UTF8.GetString(ms.ToArray()).TrimStart('\uFEFF');
+                    }
+                }
+                return true;
+            }
+            catch (WebException we)
+            {
+                var resp = we.Response as HttpWebResponse;
+                error = resp != null ? "HTTP " + (int)resp.StatusCode : we.Message;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
         }
 
         private static string Str(Dictionary<string, object> d, string key)
@@ -202,17 +589,6 @@ namespace Saber
                 try { result.Add(Convert.ToInt32(o)); } catch { }
             }
             return result;
-        }
-
-        private static List<ComponentDef> Fallback()
-        {
-            var list = new List<ComponentDef>();
-            list.Add(Manual("dsh", "DeepSeek Harness", "DSH", "本地 Agent 运行时（桌面端）", "https://github.com/deepseek-ai/deepseek-harness/releases", "%LOCALAPPDATA%\\Programs\\DeepSeek Harness", new[] { "resources\\app.asar" }, 312770288));
-            list.Add(Manual("node", "Node.js", "Node", "JavaScript 运行时（桥接依赖，要求 ≥ 22.13）", "https://nodejs.org/en/download", "%USERPROFILE%\\Apps\\nodejs", new[] { "node.exe" }, 35732120));
-            list.Add(Manual("snowluma", "SnowLuma", "", "QQ 协议端（OneBot，WebUI 5099）", "https://github.com/TomyJan/SnowLuma/releases/tag/v2.4.2", "%USERPROFILE%\\Apps\\SnowLuma", new[] { "index.mjs", "node.exe" }, 43361462));
-            list.Add(Manual("surfcore", "SurfCore", "", "QQ ↔ DSH 消息桥接（:3100）", "https://github.com/Mieksido/surfcore", "%USERPROFILE%\\surfcore", new[] { "src\\bridge.js" }, 13762439));
-            list.Add(Manual("voice-pack", "语音包", "SurfVoiceLocal", "voxd + GPT-SoVITS + 模型（约 7.3 GB）", "https://github.com/Mieksido/surfvoicelocal/releases/tag/v0.1.0", "%USERPROFILE%\\surfcore\\state\\voice-packs\\voice-local", new[] { ".venv\\Scripts\\pythonw.exe", ".venv-gsv\\Scripts\\pythonw.exe", "vendor\\GPT-SoVITS\\code\\api_v2.py", "config.toml" }, 0));
-            return list;
         }
 
         private static ComponentDef Manual(string id, string name, string shortName, string role, string page, string dir, string[] expect, long size)
@@ -494,7 +870,7 @@ namespace Saber
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "SnowLumaConsole/1.3 (+external-component-downloader)";
+                req.UserAgent = "SnowLumaConsole/1.5 (+external-component-downloader)";
                 req.AllowAutoRedirect = true;
                 req.Timeout = 30000;
                 req.ReadWriteTimeout = 60000;

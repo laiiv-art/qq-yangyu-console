@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -7,10 +8,10 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyProduct("SnowLuma 控制台")]
-[assembly: System.Reflection.AssemblyTitle("SnowLuma 控制台")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyProduct("QQ养鱼一体化控制台")]
+[assembly: System.Reflection.AssemblyTitle("QQ养鱼一体化控制台")]
 
 namespace Saber
 {
@@ -21,6 +22,7 @@ namespace Saber
         [STAThread]
         private static void Main(string[] args)
         {
+            try { SettingsStore.Init(args); } catch { }
             try { Log.Init(); } catch { }
             try
             {
@@ -43,16 +45,16 @@ namespace Saber
             Application.ThreadException += delegate (object s, ThreadExceptionEventArgs e)
             {
                 try { Log.App("未处理异常: " + e.Exception); } catch { }
-                MessageBox.Show(e.Exception.Message, "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(e.Exception.Message, "QQ养鱼一体化控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
-            Log.App("SnowLuma 控制台启动，参数：" + string.Join(" ", args));
+            Log.App("QQ养鱼一体化控制台启动，参数：" + string.Join(" ", args));
 
             if (args.Any(a => string.Equals(a, "--version", StringComparison.OrdinalIgnoreCase)))
             {
-                string ver = "SnowLuma 控制台 v" + System.Diagnostics.FileVersionInfo.GetVersionInfo(
+                string ver = "QQ养鱼一体化控制台 v" + System.Diagnostics.FileVersionInfo.GetVersionInfo(
                     System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion;
                 if (Console.IsOutputRedirected) Console.WriteLine(ver);
-                else MessageBox.Show(ver, "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(ver, "QQ养鱼一体化控制台", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -63,6 +65,13 @@ namespace Saber
             bool selftest = args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase));
             bool syncDsh = args.Any(a => string.Equals(a, "--sync-dsh", StringComparison.OrdinalIgnoreCase));
             bool shotComponents = args.Any(a => string.Equals(a, "--shot-components", StringComparison.OrdinalIgnoreCase));
+            bool shotUpdate = args.Any(a => string.Equals(a, "--shot-update", StringComparison.OrdinalIgnoreCase));
+            bool shotDshPick = args.Any(a => string.Equals(a, "--shot-dshpick", StringComparison.OrdinalIgnoreCase));
+            bool shotChoice = args.Any(a => string.Equals(a, "--shot-choice", StringComparison.OrdinalIgnoreCase));
+            bool holdUi = args.Any(a => string.Equals(a, "--hold-ui", StringComparison.OrdinalIgnoreCase));
+            bool refreshCatalog = args.Any(a => string.Equals(a, "--refresh-catalog", StringComparison.OrdinalIgnoreCase));
+            bool updateCheck = args.Any(a => string.Equals(a, "--update-check", StringComparison.OrdinalIgnoreCase));
+            bool catalogInfo = args.Any(a => string.Equals(a, "--catalog-info", StringComparison.OrdinalIgnoreCase));
             string componentsRun = ArgValue(args, "--components-run");
 
             string warning;
@@ -71,6 +80,36 @@ namespace Saber
             if (shotComponents)
             {
                 ShotComponents(settings, shot);
+                return;
+            }
+            if (catalogInfo)
+            {
+                RunCatalogInfo(settings);
+                return;
+            }
+            if (refreshCatalog)
+            {
+                RunRefreshCatalog(settings);
+                return;
+            }
+            if (updateCheck)
+            {
+                RunUpdateCheck(settings);
+                return;
+            }
+            if (shotUpdate)
+            {
+                ShotUpdate(settings, shot);
+                return;
+            }
+            if (shotDshPick)
+            {
+                ShotDshPick(shot);
+                return;
+            }
+            if (shotChoice)
+            {
+                ShotChoice(shot);
                 return;
             }
             if (!string.IsNullOrEmpty(componentsRun))
@@ -106,6 +145,32 @@ namespace Saber
                 return;
             }
 
+            if (holdUi)
+            {
+                int ms;
+                int.TryParse(ArgValue(args, "--hold-ui"), out ms);
+                if (ms <= 0) ms = 8000;
+                var holdMain = new MainForm(settings, true);
+                using (var holdTimer = new System.Windows.Forms.Timer())
+                {
+                    holdTimer.Interval = ms;
+                    holdTimer.Tick += delegate { holdTimer.Stop(); holdMain.Close(); };
+                    holdMain.Shown += delegate
+                    {
+                        try
+                        {
+                            var dump = new StringBuilder();
+                            DumpA11y(holdMain, dump, 0);
+                            File.WriteAllText(Path.Combine(SettingsStore.Root, "a11y-dump.txt"), dump.ToString(), new UTF8Encoding(false));
+                        }
+                        catch (Exception ex) { Log.App("a11y dump: " + ex.Message); }
+                    };
+                    holdTimer.Start();
+                    Application.Run(holdMain);
+                }
+                return;
+            }
+
             if (!string.IsNullOrEmpty(shot))
             {
                 // 截图/自检模式不参与单实例：控制台开着的时候也要能出图。
@@ -132,8 +197,8 @@ namespace Saber
                 catch { }
                 if (!woke)
                 {
-                    MessageBox.Show("SnowLuma 控制台已经在运行了，但没能唤醒它的窗口。\n\n请打开任务管理器结束 SnowLumaConsole.exe 后重新双击。",
-                        "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("QQ养鱼一体化控制台已经在运行了，但没能唤醒它的窗口。\n\n请打开任务管理器结束 SnowLumaConsole.exe 后重新双击。",
+                        "QQ养鱼一体化控制台", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 return;
             }
@@ -156,13 +221,20 @@ namespace Saber
                 string.Equals(a, "--shot-settings", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--shot-components", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--components-run", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--shot-update", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--shot-dshpick", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--shot-choice", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--hold-ui", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--refresh-catalog", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--update-check", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--catalog-info", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--shot", StringComparison.OrdinalIgnoreCase));
             if (quiet) return;
             try
             {
                 MessageBox.Show("程序遇到问题：" + ex.Message +
                     "\n\n详细信息已写入 logs\\crash.log，可把它发给维护者。",
-                    "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    "QQ养鱼一体化控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch { }
         }
@@ -254,7 +326,7 @@ namespace Saber
                 int title = form.Height - form.ClientSize.Height - border;
                 if (title < 0) title = 0;
                 if (border < 0) border = 0;
-                var rect = new Rectangle(0, title, form.ClientSize.Width, form.ClientSize.Height);
+                var rect = new Rectangle(border, title, form.ClientSize.Width, form.ClientSize.Height);
                 if (rect.Right <= bmp.Width && rect.Bottom <= bmp.Height)
                 {
                     using (var crop = new Bitmap(rect.Width, rect.Height))
@@ -294,6 +366,93 @@ namespace Saber
             }
         }
 
+        private static void ShotDshPick(string shot)
+        {
+            var list = new List<DshCandidate>
+            {
+                new DshCandidate { Url = "http://127.0.0.1:2042", Port = 2042, Pid = 1234, ProcessName = "dsh.exe", Level = DshProbeLevel.Strong, Evidence = "/api/status 签名匹配" },
+                new DshCandidate { Url = "http://127.0.0.1:3090", Port = 3090, Pid = 5678, ProcessName = "node.exe", Level = DshProbeLevel.Strong, Evidence = "/api/status 签名匹配" },
+                new DshCandidate { Url = "http://127.0.0.1:4180", Port = 4180, Pid = 9012, ProcessName = "node.exe", Level = DshProbeLevel.Weak, Evidence = "仅端口响应，无法确认进程" }
+            };
+            using (var form = DshPickerDialog.CreateForShot(list, true))
+            {
+                string path = string.IsNullOrEmpty(shot) ? Path.Combine(Log.Dir, "shot-dshpick.png") : shot;
+                ShotForm(form, path, false, false);
+            }
+        }
+
+        private static void ShotChoice(string shot)
+        {
+            using (var form = new ChoiceDialog("发现多个 DSH 实例",
+                "检测到多个可确认的 DSH 实例：\n· http://127.0.0.1:2042（PID 1234 dsh.exe）\n· http://127.0.0.1:3090（PID 5678 node.exe）\n\n请选择要连接的一个，控制台不会自动切换到其他实例。",
+                new[] { "选择", "取消" }, 1))
+            {
+                string path = string.IsNullOrEmpty(shot) ? Path.Combine(Log.Dir, "shot-choice.png") : shot;
+                ShotForm(form, path, false, false);
+            }
+        }
+
+        private static void ShotUpdate(AppSettings settings, string shot)
+        {
+            using (var form = new UpdateDialog())
+            {
+                string path = string.IsNullOrEmpty(shot)
+                    ? Path.Combine(Log.Dir, "shot-update.png")
+                    : shot;
+                ShotForm(form, path, true, false);
+            }
+        }
+
+        private static void RunCatalogInfo(AppSettings settings)
+        {
+            CatalogInfo info = Setup.LoadCatalogInfo();
+            var sb = new StringBuilder();
+            sb.AppendLine("updated=" + info.Updated);
+            sb.AppendLine("catalogUrl=" + info.CatalogUrl);
+            sb.AppendLine("source=" + info.Source);
+            sb.AppendLine("fromCache=" + info.FromCache);
+            sb.AppendLine("count=" + info.Components.Count);
+            foreach (var c in info.Components) sb.AppendLine("component=" + c.Id + " | " + c.Name + " | " + c.Version + " | " + c.Kind + " | sha=" + (!string.IsNullOrEmpty(c.Sha256) || !string.IsNullOrEmpty(c.Sha512)));
+            File.WriteAllText(Path.Combine(Log.Dir, "catalog-info.log"), sb.ToString(), new UTF8Encoding(true));
+        }
+
+        private static void RunRefreshCatalog(AppSettings settings)
+        {
+            string message;
+            bool ok = Setup.RefreshCatalog(out message);
+            CatalogInfo info = Setup.LoadCatalogInfo();
+            var sb = new StringBuilder();
+            sb.AppendLine("ok=" + ok);
+            sb.AppendLine("message=" + message);
+            sb.AppendLine("updated=" + info.Updated);
+            sb.AppendLine("catalogUrl=" + info.CatalogUrl);
+            sb.AppendLine("source=" + info.Source);
+            sb.AppendLine("fromCache=" + info.FromCache);
+            sb.AppendLine("count=" + info.Components.Count);
+            File.WriteAllText(Path.Combine(Log.Dir, "catalog-refresh.log"), sb.ToString(), new UTF8Encoding(true));
+            Log.App("刷新清单（--refresh-catalog）：" + (ok ? "OK " : "FAIL ") + message);
+            Environment.ExitCode = ok ? 0 : 2;
+        }
+
+        private static void RunUpdateCheck(AppSettings settings)
+        {
+            UpdateInfo info = Setup.CheckForUpdate();
+            var sb = new StringBuilder();
+            sb.AppendLine("ok=" + info.Ok);
+            sb.AppendLine("hasUpdate=" + info.HasUpdate);
+            sb.AppendLine("current=" + info.CurrentVersion);
+            sb.AppendLine("tag=" + info.Tag);
+            sb.AppendLine("version=" + info.Version);
+            sb.AppendLine("url=" + info.Url);
+            sb.AppendLine("publishedAt=" + info.PublishedAt);
+            sb.AppendLine("message=" + info.Message.Replace("\r", " ").Replace("\n", " "));
+            string notes = (info.Notes ?? "").Replace("\r\n", "\n").Replace("\n", " | ");
+            sb.AppendLine("notes=" + (notes.Length > 300 ? notes.Substring(0, 300) : notes));
+            File.WriteAllText(Path.Combine(Log.Dir, "update-check.log"), sb.ToString(), new UTF8Encoding(true));
+            Log.App("检查更新（--update-check）：" + info.Message);
+            Environment.ExitCode = info.Ok ? 0 : 2;
+        }
+
         private static void RunComponents(AppSettings settings, string spec, string outPath)
         {
             using (var form = new FirstRunDialog(settings))
@@ -303,19 +462,37 @@ namespace Saber
             }
         }
 
+        private static void DumpA11y(Control c, StringBuilder sb, int depth)
+        {
+            string line;
+            try
+            {
+                var o = c.AccessibilityObject;
+                line = new string(' ', depth * 2) + c.GetType().Name + " | text=" + (c.Text ?? "").Replace("\r", " ").Replace("\n", " ") + " | roleProp=" + c.AccessibleRole + " | roleObj=" + o.Role + " | state=" + o.State + " | canFocus=" + c.CanFocus + " | tab=" + c.TabStop;
+            }
+            catch (Exception ex) { line = new string(' ', depth * 2) + c.GetType().Name + " | ERR " + ex.Message; }
+            sb.AppendLine(line);
+            foreach (Control child in c.Controls) DumpA11y(child, sb, depth + 1);
+        }
+
         private static void SyncDshOnly(AppSettings settings)
         {
             var main = new MainForm(settings, true);
             try
             {
-                string url;
-                bool ok = main.SyncDshForTest(out url);
+                var result = main.SyncDshForCli();
+                var sb = new StringBuilder();
+                sb.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                sb.AppendLine("ok=" + result.Ok);
+                sb.AppendLine("code=" + result.Code);
+                sb.AppendLine("url=" + result.Url);
+                sb.AppendLine("message=" + result.Message.Replace("\r\n", " ").Replace("\n", " "));
+                foreach (var c in result.Candidates)
+                    sb.AppendLine("candidate=" + c.Url + " | " + c.LevelText + " | pid=" + c.Pid + " | " + c.ProcessName + " | " + c.Evidence);
                 var path = Path.Combine(Log.Dir, "sync-dsh.log");
-                File.WriteAllText(path,
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\nok=" + ok + "\r\nurl=" + url,
-                    new UTF8Encoding(true));
-                Log.App("DSH 同步（--sync-dsh）：ok=" + ok + " url=" + url);
-                Environment.ExitCode = ok ? 0 : 2;
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+                Log.App("DSH 同步（--sync-dsh）：code=" + result.Code + " url=" + result.Url + " " + result.Message);
+                Environment.ExitCode = result.Code;
             }
             finally
             {
@@ -352,7 +529,7 @@ namespace Saber
         {
             bool dump = args.Any(a => string.Equals(a, "--dump", StringComparison.OrdinalIgnoreCase));
             var report = new StringBuilder();
-            report.AppendLine("SnowLuma 控制台自检  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            report.AppendLine("QQ养鱼一体化控制台自检  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             report.AppendLine(new string('-', 72));
             var main = new MainForm(settings, true);
             try

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated": "2026-12-19",
-  "note": "SnowLuma 控制台外部组件清单。只引用各项目的官方发布地址，不重新分发任何组件；下载后按 sha256/sha512 校验。",
+  "updated": "2026-12-20",
+  "note": "QQ养鱼一体化控制台外部组件清单。只引用各项目的官方发布地址，不重新分发任何组件；下载后按 sha256/sha512 校验。",
   "components": [
     {
       "id": "dsh",
@@ -18,7 +18,9 @@
       "sizeBytes": 312770288,
       "kind": "installer",
       "installDir": "%LOCALAPPDATA%\\Programs\\DeepSeek Harness",
-      "expectFiles": ["resources\\app.asar"],
+      "expectFiles": [
+        "resources\\app.asar"
+      ],
       "ports": [],
       "license": "DeepSeek 官方许可（见官网）",
       "notes": "官方 Windows 桌面安装包，约 298 MB。下载校验后打开安装程序，按提示装完即可；控制台通过「设置 → DSH 安装目录」或自动发现（/api/status）连接它。"
@@ -38,7 +40,10 @@
       "sizeBytes": 35732120,
       "kind": "archive",
       "installDir": "%USERPROFILE%\\Apps\\nodejs",
-      "expectFiles": ["node.exe", "npm.cmd"],
+      "expectFiles": [
+        "node.exe",
+        "npm.cmd"
+      ],
       "ports": [],
       "license": "MIT",
       "notes": "官方 Windows x64 便携版，解压到用户目录，自带 npm。SurfCore 要求 Node >= 22.13。"
@@ -58,8 +63,16 @@
       "sizeBytes": 43361462,
       "kind": "archive",
       "installDir": "%USERPROFILE%\\Apps\\SnowLuma",
-      "expectFiles": ["index.mjs", "node.exe", "package.json"],
-      "ports": [3000, 3001, 5099],
+      "expectFiles": [
+        "index.mjs",
+        "node.exe",
+        "package.json"
+      ],
+      "ports": [
+        3000,
+        3001,
+        5099
+      ],
       "license": "上游许可（见仓库）",
       "notes": "自带 Node 运行时。首次启动后在 WebUI 5099 扫码登录 QQ；本清单只链接官方发布页，不重新分发。"
     },
@@ -73,15 +86,20 @@
       "assetUrl": "https://github.com/Mieksido/surfcore/archive/refs/tags/v0.8.9.zip",
       "version": "v0.8.9",
       "fileName": "surfcore-0.8.9.zip",
-      "sha256": "",
+      "sha256": "e05250734d8100227aa24962127b344b57f60d8612111a865d57ab1e3f42a307",
       "sha512": "",
       "sizeBytes": 13762439,
       "kind": "archive",
       "installDir": "%USERPROFILE%\\surfcore",
-      "expectFiles": ["src\\bridge.js", "package.json"],
-      "ports": [3100],
+      "expectFiles": [
+        "src\\bridge.js",
+        "package.json"
+      ],
+      "ports": [
+        3100
+      ],
       "license": "上游仓库未声明许可证（见仓库）",
-      "notes": "GitHub 源码归档无官方校验值（仅校验可解压）。解压后自动执行 npm install 与 node scripts/setup-dsh.mjs；首次会把 config.example.json 复制为 config.json，不覆盖已有配置。"
+      "notes": "GitHub 源码归档无上游官方校验值；此 sha256 是维护者于 2026-12-20 下载 v0.8.9 归档计算的记录值，若 GitHub 重新打包导致校验不匹配，请到发布页核对或反馈。解压后自动执行 npm install 与 node scripts/setup-dsh.mjs；首次会把 config.example.json 复制为 config.json，不覆盖已有配置。"
     },
     {
       "id": "voice-pack",
@@ -104,9 +122,13 @@
         "vendor\\GPT-SoVITS\\code\\api_v2.py",
         "config.toml"
       ],
-      "ports": [9880, 8765],
+      "ports": [
+        9880,
+        8765
+      ],
       "license": "MIT（surfvoicelocal；GPT-SoVITS 等组件遵循各自许可）",
       "notes": "体积大且需要虚拟环境与模型，按发布页说明手动安装到 surfcore\\state\\voice-packs\\voice-local，详细步骤见 docs\\首次使用.md。"
     }
-  ]
+  ],
+  "catalogUrl": "https://raw.githubusercontent.com/laiiv-art/qq-yangyu-console/main/components.json"
 }

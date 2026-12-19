@@ -1,5 +1,5 @@
 ﻿<#
-SnowLuma 控制台 · 外部组件获取脚本
+QQ养鱼一体化控制台 · 外部组件获取脚本
 纯文本脚本，读取 components.json，只从清单里的官方地址下载，并做 SHA-256 / SHA-512 校验。
 不修改 SnowLumaConsole 的 settings.json；如需自定义目录，用 -InstallDir 或先改清单里的 installDir。
 #>
@@ -10,17 +10,84 @@ param(
     [switch]$SkipLarge,
     [string]$InstallDir,
     [string]$Manifest,
+    [switch]$RefreshManifest,
+    [switch]$Info,
     [switch]$Help
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ParentDir = Split-Path -Parent $ScriptDir
+
+function Get-DataDir {
+    if ($env:SNOWLUMA_DATA_DIR) { return $env:SNOWLUMA_DATA_DIR }
+    $portable = $false
+    if ($Portable) { $portable = $true }
+    foreach ($d in @($ScriptDir, $ParentDir)) {
+        if ($d -and (Test-Path -LiteralPath (Join-Path $d 'portable.txt'))) { $portable = $true; break }
+    }
+    if ($portable) {
+        foreach ($d in @($ScriptDir, $ParentDir)) {
+            if ($d -and (Test-Path -LiteralPath (Join-Path $d 'portable.txt'))) { return $d }
+        }
+        return $ParentDir
+    }
+    if ($env:LOCALAPPDATA) { return (Join-Path $env:LOCALAPPDATA 'SnowLumaConsole') }
+    return (Join-Path $ParentDir 'data')
+}
+$script:DataDir = Get-DataDir
+
+function Get-SettingsPath {
+    if ($env:SNOWLUMA_SETTINGS -and (Test-Path -LiteralPath $env:SNOWLUMA_SETTINGS)) { return $env:SNOWLUMA_SETTINGS }
+    $cands = @()
+    foreach ($d in @($ScriptDir, $ParentDir)) {
+        if ($d -and (Test-Path -LiteralPath (Join-Path $d 'portable.txt'))) { $cands += (Join-Path $d 'settings.json') }
+    }
+    $cands += (Join-Path $script:DataDir 'settings.json')
+    $cands += (Join-Path $ScriptDir 'settings.json')
+    $cands += (Join-Path $ParentDir 'settings.json')
+    foreach ($p in $cands) { if (Test-Path -LiteralPath $p) { return $p } }
+    return $null
+}
+
+function Test-ManifestJson([string]$path) {
+    try {
+        $r = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($r.components -and @($r.components).Count -gt 0) { return $r }
+    } catch { }
+    return $null
+}
+
+$script:ManifestSource = ''
 if (-not $Manifest) {
-    $c1 = Join-Path $ScriptDir 'components.json'
-    $c2 = Join-Path (Split-Path -Parent $ScriptDir) 'components.json'
-    if (Test-Path -LiteralPath $c1) { $Manifest = $c1 }
-    elseif (Test-Path -LiteralPath $c2) { $Manifest = $c2 }
+    if ($env:SNOWLUMA_COMPONENTS_JSON) {
+        $Manifest = $env:SNOWLUMA_COMPONENTS_JSON
+        $script:ManifestSource = '环境变量'
+    } else {
+        $local = $null
+        foreach ($p in @((Join-Path $ScriptDir 'components.json'), (Join-Path $ParentDir 'components.json'))) {
+            if (-not $local -and (Test-Path -LiteralPath $p)) { $local = $p }
+        }
+        $cache = Join-Path $script:DataDir 'cache\components.json'
+        $cacheObj = $null
+        if (Test-Path -LiteralPath $cache) { $cacheObj = Test-ManifestJson $cache }
+        if ($cacheObj) {
+            $localObj = $null
+            if ($local) { $localObj = Test-ManifestJson $local }
+            $useCache = $false
+            if (-not $localObj) { $useCache = $true }
+            else {
+                try {
+                    if ([DateTime]::Parse([string]$cacheObj.updated) -ge [DateTime]::Parse([string]$localObj.updated)) { $useCache = $true }
+                } catch { $useCache = $false }
+            }
+            if ($useCache) { $Manifest = $cache; $script:ManifestSource = '缓存清单' }
+        }
+        if (-not $Manifest -and $local) { $Manifest = $local; $script:ManifestSource = '本地清单' }
+    }
+} else {
+    $script:ManifestSource = '指定参数'
 }
 
 function Show-Help {
@@ -33,6 +100,10 @@ function Show-Help {
   获取外部组件.cmd -All -SkipLarge       跳过体积大于 200 MB 的自动组件
   获取外部组件.cmd -All -InstallDir D:\components  覆盖安装根目录（每个组件用其 id 作为子目录）
   获取外部组件.cmd -Manifest path\to\components.json
+  获取外部组件.cmd -RefreshManifest         从清单 catalogUrl 下载最新清单到数据目录缓存
+  获取外部组件.cmd -Info                   显示解析到的数据目录、清单和设置文件
+
+数据目录顺序：环境变量 SNOWLUMA_DATA_DIR → 便携模式（程序目录有 portable.txt）→ %LOCALAPPDATA%\SnowLumaConsole
 
 组件 id 与名称见 components.json 或交互菜单表格。
 语音包（voice-pack）默认需手动获取，脚本会提示发布页，不会自动下载。
@@ -54,18 +125,66 @@ try {
 }
 if ($comps.Count -eq 0) { Write-Host '[错误] 清单里没有组件。' -ForegroundColor Red; exit 1 }
 
+if ($RefreshManifest) {
+    $url = [string]$root.catalogUrl
+    if (-not $url -or ($url -notmatch '^https://' -and $url -notmatch '^http://(127\.0\.0\.1|localhost)(:|/|$)')) {
+        Write-Host '[错误] 清单 catalogUrl 缺失或不安全（必须为 https，本机测试除外）。' -ForegroundColor Red
+        exit 1
+    }
+    $tmp = Join-Path $env:TEMP ('snowluma-manifest-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+        $wc = New-Object Net.WebClient
+        $wc.Headers.Add('User-Agent', 'SnowLumaConsole-Setup/1.5')
+        $wc.DownloadFile($url, $tmp)
+        if ((Get-Item -LiteralPath $tmp).Length -gt 524288) { throw '清单超过 512 KB 上限' }
+        $new = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $new.updated) { throw '清单缺少 updated' }
+        if ([DateTime]::Parse([string]$new.updated) -lt [DateTime]::Parse([string]$root.updated)) {
+            throw ('拒绝降级：服务器 updated=' + [string]$new.updated + ' 早于本地 ' + [string]$root.updated)
+        }
+        $cnt = 0
+        foreach ($c in @($new.components)) {
+            if (-not $c.id -or -not $c.name) { throw '清单组件缺少 id/name' }
+            if ($c.kind -ne 'manual') {
+                $okHash = (([string]$c.sha256) -match '^[0-9a-fA-F]{64}$') -or (([string]$c.sha512) -match '^[0-9a-fA-F]{128}$') -or (([string]$c.sha512) -match '^[A-Za-z0-9+/]{86}==$')
+                if (-not $okHash) { throw ('组件 ' + $c.id + ' 缺少有效的校验值') }
+            }
+            $cnt++
+        }
+        if ($cnt -eq 0) { throw '清单没有组件' }
+        $cacheDir = Join-Path $script:DataDir 'cache'
+        New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+        $dest = Join-Path $cacheDir 'components.json'
+        Copy-Item -LiteralPath $tmp -Destination ($dest + '.new') -Force
+        Move-Item -LiteralPath ($dest + '.new') -Destination $dest -Force
+        Write-Host ('清单已刷新：updated=' + [string]$new.updated + '，组件 ' + $cnt + ' 项 → ' + $dest) -ForegroundColor Green
+        exit 0
+    } catch {
+        Write-Host ('[错误] 刷新清单失败：' + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    } finally {
+        try { if (Test-Path -LiteralPath $tmp) { Remove-Item -Force -LiteralPath $tmp } } catch { }
+    }
+}
+
+$script:SettingsPath = Get-SettingsPath
 $script:SettingsPaths = @{}
 $script:IdToSettingsKey = @{ dsh = 'DshDesktop'; node = 'Node'; snowluma = 'SnowLuma'; surfcore = 'SurfCore'; 'voice-pack' = 'VoicePack' }
-foreach ($sp in @((Join-Path $ScriptDir 'settings.json'), (Join-Path (Split-Path -Parent $ScriptDir) 'settings.json'))) {
-    if (Test-Path -LiteralPath $sp) {
-        try {
-            $s = Get-Content -LiteralPath $sp -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($s.Paths) {
-                foreach ($p in $s.Paths.PSObject.Properties) { $script:SettingsPaths[$p.Name] = [string]$p.Value }
-            }
-        } catch { }
-        break
-    }
+if ($script:SettingsPath) {
+    try {
+        $s = Get-Content -LiteralPath $script:SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($s.Paths) {
+            foreach ($p in $s.Paths.PSObject.Properties) { $script:SettingsPaths[$p.Name] = [string]$p.Value }
+        }
+    } catch { }
+}
+
+if ($Info) {
+    Write-Host ('数据目录：' + $script:DataDir)
+    Write-Host ('清单：' + $Manifest + '（' + $script:ManifestSource + '，updated=' + [string]$root.updated + '）')
+    if ($script:SettingsPath) { Write-Host ('设置文件：' + $script:SettingsPath) } else { Write-Host '设置文件：（未找到，将使用清单默认路径）' }
+    exit 0
 }
 
 function Get-DisplayName($c) {
@@ -178,7 +297,7 @@ function Show-Docs {
         if (Test-Path -LiteralPath $p) { Start-Process -FilePath $p; return }
     }
     Write-Host '未找到 docs\首次使用.md，正在打开项目主页…' -ForegroundColor Yellow
-    Start-Process 'https://github.com/laiiv-art/snowluma-qqbot-console#首次使用'
+    Start-Process 'https://github.com/laiiv-art/qq-yangyu-console#首次使用'
 }
 
 function Get-InstallList([string[]]$ids) {
@@ -264,7 +383,7 @@ function Install-One($c) {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
         Write-Host ('  下载：' + [string]$c.assetUrl)
         $wc = New-Object Net.WebClient
-        $wc.Headers.Add('User-Agent', 'SnowLumaConsole-Setup/1.3')
+        $wc.Headers.Add('User-Agent', 'SnowLumaConsole-Setup/1.5')
         $wc.DownloadFile([string]$c.assetUrl, $part)
 
         if ($c.sha256) {
@@ -276,7 +395,7 @@ function Install-One($c) {
             if (-not (Test-HashMatch $h ([string]$c.sha512))) { throw '校验失败：SHA-512 不匹配（文件可能损坏，请重试）' }
             Write-Host '  校验：SHA-512 通过'
         } else {
-            Write-Host '  提示：清单未提供哈希，跳过校验' -ForegroundColor Yellow
+            throw '清单缺少校验值，拒绝安装（请刷新清单或联系维护者）'
         }
 
         if ($c.kind -eq 'installer') {
@@ -373,8 +492,8 @@ if ($WhatIf) {
 while ($true) {
     Clear-Host
     Write-Host ''
-    Write-Host '  SnowLuma 控制台 · 外部组件获取' -ForegroundColor Cyan
-    Write-Host ('  清单：' + $Manifest)
+    Write-Host '  QQ养鱼一体化控制台 · 外部组件获取' -ForegroundColor Cyan
+    Write-Host ('  清单：' + $Manifest + '（' + $script:ManifestSource + '）')
     Show-Table
     Write-Host '  1) 下载安装所有缺失的自动组件'
     Write-Host '  2) 选择组件下载（按编号）'

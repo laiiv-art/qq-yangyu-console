@@ -16,7 +16,7 @@ namespace Saber
 {
     internal class MainForm : Form
     {
-        public const string AppVersion = "1.3.0";
+        public const string AppVersion = "1.5.0";
 
         private AppSettings _settings;
         private SurfConfig _cfg;
@@ -58,6 +58,7 @@ namespace Saber
         private CancellationTokenSource _cts;
 
         private Panel _header;
+        private Action _layoutToolbar, _layoutQuickCard, _layoutLogHead;
         private Pill _dshPill;
         private ModernButton _btnSettings;
         private ModernButton _btnStartAll;
@@ -107,11 +108,12 @@ namespace Saber
         {
             _settings = settings ?? new AppSettings();
             _shotMode = shotMode;
+            Theme.SetupForm(this);
 
             _tips = new ToolTip();
             _tips.AutoPopDelay = 12000;
 
-            Text = "SnowLuma 控制台";
+            Text = "QQ养鱼一体化控制台";
             Font = Theme.F9;
             BackColor = Theme.Bg;
             ClientSize = new Size(1020, 762);
@@ -126,6 +128,8 @@ namespace Saber
             ApplyDefinitions();
             SetupBackdrop();
             StartChatter();
+            Theme.ApplyTestScale(this);
+            RefreshScaledLayout();
 
             _tick = new System.Windows.Forms.Timer();
             _tick.Interval = 1500;
@@ -142,6 +146,7 @@ namespace Saber
 
             Shown += delegate
             {
+                RefreshScaledLayout();
                 UpdateBondLabel();
                 if (_shotMode) return;
                 EnsureTrayVisible();
@@ -157,7 +162,7 @@ namespace Saber
                     {
                         try
                         {
-                            _tray.ShowBalloonTip(2500, "SnowLuma 控制台",
+                            _tray.ShowBalloonTip(2500, "QQ养鱼一体化控制台",
                                 "已收到托盘区，双击托盘图标可以重新打开；双击桌面快捷方式也能把它叫出来。",
                                 ToolTipIcon.Info);
                         }
@@ -293,7 +298,7 @@ namespace Saber
 
             var title = new Label
             {
-                Text = "SnowLuma 控制台",
+                Text = "QQ养鱼一体化控制台",
                 Font = Theme.F16B,
                 ForeColor = Theme.Text,
                 BackColor = Color.Transparent,
@@ -327,6 +332,7 @@ namespace Saber
 
             _btnSettings = new ModernButton { Text = "设置", Size = new Size(72, 30) };
             _btnSettings.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
+            _btnSettings.AccessibleName = "打开设置";
             _btnSettings.Click += delegate { ShowSettings(); };
 
             _header.Controls.Add(_mascot);
@@ -340,12 +346,20 @@ namespace Saber
             return _header;
         }
 
+        private void RefreshScaledLayout()
+        {
+            LayoutHeaderRight();
+            if (_layoutToolbar != null) _layoutToolbar();
+            if (_layoutQuickCard != null) _layoutQuickCard();
+            if (_layoutLogHead != null) _layoutLogHead();
+        }
+
         private void LayoutHeaderRight()
         {
             if (_header == null || _dshPill == null) return;
-            int top = 24;
-            _dshPill.Location = new Point(_header.Width - 20 - _dshPill.Width, top);
-            _btnSettings.Location = new Point(_dshPill.Left - 10 - _btnSettings.Width, top);
+            int top = Theme.S(_header, 24);
+            _dshPill.Location = new Point(_header.Width - Theme.S(_header, 20) - _dshPill.Width, top);
+            _btnSettings.Location = new Point(_dshPill.Left - Theme.S(_header, 10) - _btnSettings.Width, top);
         }
 
         // ─────────────────────── 背景 / 互动 ───────────────────────
@@ -463,10 +477,10 @@ namespace Saber
             EnsureBubble();
             _bubbleAction = action;
             _bubble.ShowText(text, actionText);
-            int y = 112 + 54 + 8;
+            int y = Theme.S(this, 112 + 54 + 8);
             if (y + _bubble.Height > ClientSize.Height - 40)
-                y = Math.Max(8, ClientSize.Height - 40 - _bubble.Height);
-            _bubble.Location = new Point(18, y);
+                y = Math.Max(Theme.S(this, 8), ClientSize.Height - 40 - _bubble.Height);
+            _bubble.Location = new Point(Theme.S(this, 18), y);
             _bubble.BringToFront();
             _bubbleTimer.Stop();
             _bubbleTimer.Start();
@@ -536,7 +550,9 @@ namespace Saber
                 AutoSize = true,
                 Font = Theme.F85,
                 ForeColor = Theme.Muted,
-                BackColor = Color.Transparent
+                BackColor = Color.Transparent,
+                AccessibleRole = AccessibleRole.CheckButton,
+                AccessibleName = "自动刷新状态"
             };
             _autoRefresh.CheckedChanged += delegate
             {
@@ -560,11 +576,12 @@ namespace Saber
             bar.Controls.Add(_autoRefresh);
             bar.Controls.Add(_lastCheckLabel);
 
-            bar.Resize += delegate
+            _layoutToolbar = delegate
             {
-                _autoRefresh.Location = new Point(bar.Width - 20 - _autoRefresh.Width, 17);
-                _lastCheckLabel.SetBounds(_autoRefresh.Left - 10 - 150, 16, 150, 20);
+                _autoRefresh.Location = new Point(bar.Width - Theme.S(bar, 20) - _autoRefresh.Width, Theme.S(bar, 17));
+                _lastCheckLabel.SetBounds(_autoRefresh.Left - Theme.S(bar, 10) - Theme.S(bar, 150), Theme.S(bar, 16), Theme.S(bar, 150), Theme.S(bar, 20));
             };
+            bar.Resize += delegate { if (_layoutToolbar != null) _layoutToolbar(); };
             return bar;
         }
 
@@ -702,15 +719,17 @@ namespace Saber
             card.Controls.Add(b2);
             card.Controls.Add(b3);
             card.Controls.Add(b4);
-            card.Resize += delegate
+            _layoutQuickCard = delegate
             {
-                _summaryCount.SetBounds(card.Width - 182, 15, 160, 18);
-                int y = Math.Max(58, card.Height - 42);
-                b1.SetBounds(18, y, 100, 26);
-                b2.SetBounds(128, y, 100, 26);
-                b3.SetBounds(238, y, 100, 26);
-                b4.SetBounds(348, y, 100, 26);
+                _summaryCount.SetBounds(card.Width - Theme.S(card, 182), Theme.S(card, 15), Theme.S(card, 160), Theme.S(card, 18));
+                int y = Math.Max(Theme.S(card, 58), card.Height - Theme.S(card, 42));
+                int bw = Theme.S(card, 100), bh = Theme.S(card, 26), gap = Theme.S(card, 10);
+                b1.SetBounds(Theme.S(card, 18), y, bw, bh);
+                b2.SetBounds(b1.Right + gap, y, bw, bh);
+                b3.SetBounds(b2.Right + gap, y, bw, bh);
+                b4.SetBounds(b3.Right + gap, y, bw, bh);
             };
+            card.Resize += delegate { if (_layoutQuickCard != null) _layoutQuickCard(); };
             return card;
         }
 
@@ -762,6 +781,7 @@ namespace Saber
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.White
             };
+            _logSource.AccessibleName = "选择要查看的日志来源";
             _logSource.Items.AddRange(new object[] { "应用", "桥接", "SnowLuma", "GPT-SoVITS", "voxd" });
             _logSource.SelectedIndex = 1;
             _logSource.SelectedIndexChanged += delegate { ReloadLog(true); };
@@ -774,7 +794,9 @@ namespace Saber
                 Font = Theme.F85,
                 ForeColor = Theme.Muted,
                 BackColor = Color.White,
-                Location = new Point(272, 12)
+                Location = new Point(272, 12),
+                AccessibleRole = AccessibleRole.CheckButton,
+                AccessibleName = "自动刷新日志"
             };
 
             var btnRefresh = new ModernButton { Text = "刷新", Size = new Size(56, 26), Font = Theme.F85 };
@@ -789,11 +811,12 @@ namespace Saber
             head.Controls.Add(_logAuto);
             head.Controls.Add(btnRefresh);
             head.Controls.Add(btnFolder);
-            head.Resize += delegate
+            _layoutLogHead = delegate
             {
-                btnFolder.Location = new Point(head.Width - 16 - btnFolder.Width, 8);
-                btnRefresh.Location = new Point(btnFolder.Left - 8 - btnRefresh.Width, 8);
+                btnFolder.Location = new Point(head.Width - Theme.S(head, 16) - btnFolder.Width, Theme.S(head, 8));
+                btnRefresh.Location = new Point(btnFolder.Left - Theme.S(head, 8) - btnRefresh.Width, Theme.S(head, 8));
             };
+            head.Resize += delegate { if (_layoutLogHead != null) _layoutLogHead(); };
 
             card.Controls.Add(body);
             card.Controls.Add(head);
@@ -1031,55 +1054,64 @@ namespace Saber
 
         private void InitialProbe()
         {
-            Log.App("控制台启动 · 应用目录 " + SettingsStore.Root);
+            Log.App("控制台启动 · 程序目录 " + SettingsStore.AppDir + " · 数据目录 " + SettingsStore.Root + (SettingsStore.Portable ? "（便携模式）" : ""));
             RefreshStatus();
             KickProbe();
             Task.Run(delegate
             {
+                DshSyncResult result = null;
+                string previous = _dshUrl;
                 try
                 {
-                    bool alive = Http.LooksLikeDsh(_dshUrl, 2000);
-                    string found = null;
-                    bool wrote = false;
-                    if (!alive)
+                    var cur = Http.ProbeDsh(previous, 2000, null);
+                    if (cur.Level == DshProbeLevel.None) result = PerformDshSync(false, false);
+                    else result = new DshSyncResult { Ok = true, Code = 0, Url = previous, Message = "当前地址可用" };
+                }
+                catch { }
+                try
+                {
+                    if (IsDisposed) return;
+                    BeginInvoke(new Action(delegate
                     {
-                        found = DiscoverDshUrl();
-                        if (found != null && found != _dshUrl) wrote = WriteDshBaseUrl(found);
-                    }
-                    try
-                    {
-                        if (IsDisposed) return;
-                        BeginInvoke(new Action(delegate
+                        if (result == null) { _dshAlive = false; RefreshStatus(); return; }
+                        if (result.Ok && result.Url != previous)
                         {
-                            if (found != null && found != _dshUrl)
-                            {
-                                if (wrote)
-                                {
-                                    ReloadConfig();
-                                    Log.App("已自动同步 DSH 端口 → " + found);
-                                }
-                                else
-                                {
-                                    _dshUrl = found;
-                                    Log.App("已发现 DSH " + found + "，但写回 config.json 失败（可能权限不足）；本次先用这个地址。");
-                                }
-                                KickProbe();
-                            }
-                            else
-                            {
-                                _dshAlive = alive;
-                            }
-                            RefreshStatus();
-                        }));
-                    }
-                    catch { }
+                            _settings.LastDshUrl = result.Url;
+                            try { SettingsStore.Save(_settings); } catch { }
+                            ReloadConfig();
+                            Log.App("已自动同步 DSH 端口 → " + result.Url);
+                            KickProbe();
+                        }
+                        else if (!result.Ok && result.Candidates.Count > 0)
+                        {
+                            Log.App("DSH 同步未自动执行：" + result.Message.Replace("\r\n", " ") + "；候选：" +
+                                string.Join("；", result.Candidates.Select(c => c.Describe()).ToArray()));
+                        }
+                        _dshAlive = result.Ok;
+                        RefreshStatus();
+                    }));
                 }
                 catch { }
             });
         }
 
-        private string DiscoverDshUrl()
+        private static DshCandidate NewCandidate(string url, int port, int pid, string name, DshProbeResult pr)
         {
+            return new DshCandidate
+            {
+                Url = url,
+                Port = port,
+                Pid = pid,
+                ProcessName = name ?? "",
+                Level = pr.Level,
+                Evidence = pr.Evidence ?? ""
+            };
+        }
+
+        /// <summary>枚举所有 DSH 候选并分级（Strong / Weak），不修改任何配置。</summary>
+        private List<DshCandidate> ScanDshCandidates()
+        {
+            var list = new List<DshCandidate>();
             try
             {
                 var map = Proc.ListeningByPort();
@@ -1089,49 +1121,60 @@ namespace Saber
                     if (d.Id == "dsh") continue;
                     foreach (var p in d.Ports) skip.Add(p);
                 }
-
-                // 第一轮：进程名 / 命令行里带 dsh、harness 的端口。
+                var seen = new HashSet<int>();
                 int lookups = 0;
                 int probes = 0;
                 foreach (var kv in map)
                 {
                     var l = kv.Value;
                     if (!l.Local.StartsWith("127.")) continue;
-                    if (skip.Contains(l.Port)) continue;
+                    if (skip.Contains(l.Port) || seen.Contains(l.Port)) continue;
                     string name = Proc.Name(l.Pid);
                     bool match = name != null && Regex.IsMatch(name, "harness|dsh|deepseek", RegexOptions.IgnoreCase);
+                    ProcDetail det = null;
                     if (!match)
                     {
-                        // 只对可能是 DSH 的进程做一次 WMI 查询，避免遍历全部端口时卡住界面。
                         if (name != null && !Regex.IsMatch(name, "node|electron|deepseek|harness|dsh", RegexOptions.IgnoreCase)) continue;
                         if (lookups >= 10) continue;
                         lookups++;
-                        var det = Proc.Detail(l.Pid);
+                        det = Proc.Detail(l.Pid);
                         match = det.CommandLine != null && Regex.IsMatch(det.CommandLine, @"harness|dsh|app\.asar", RegexOptions.IgnoreCase);
                     }
                     if (!match) continue;
                     if (probes >= 6) break;
                     probes++;
-                    var url = "http://127.0.0.1:" + l.Port;
-                    if (Http.LooksLikeDsh(url, 1500)) return url;
+                    seen.Add(l.Port);
+                    string url = "http://127.0.0.1:" + l.Port;
+                    if (det == null) det = Proc.Detail(l.Pid);
+                    var pr = Http.ProbeDsh(url, 1500, det);
+                    if (pr.Level == DshProbeLevel.None) continue;
+                    list.Add(NewCandidate(url, l.Port, l.Pid, name, pr));
                 }
-
-                // 第二轮：进程名读不到（权限不足 / 名称不含关键字）时，直接按端口探活。
-                // DSH 的 /api/status 在未带令牌时返回 401，可据此在几十个端口里安全识别。
                 int blind = 0;
                 foreach (var kv in map)
                 {
                     var l = kv.Value;
                     if (!l.Local.StartsWith("127.")) continue;
-                    if (l.Port < 1024 || skip.Contains(l.Port)) continue;
+                    if (l.Port < 1024 || skip.Contains(l.Port) || seen.Contains(l.Port)) continue;
                     if (blind >= 24) break;
                     blind++;
-                    var url = "http://127.0.0.1:" + l.Port;
-                    if (Http.LooksLikeDsh(url, 600)) return url;
+                    seen.Add(l.Port);
+                    string url = "http://127.0.0.1:" + l.Port;
+                    var pr = Http.ProbeDsh(url, 600, null);
+                    if (pr.Level == DshProbeLevel.None) continue;
+                    list.Add(NewCandidate(url, l.Port, l.Pid, Proc.Name(l.Pid), pr));
                 }
             }
             catch { }
-            return null;
+            return list.OrderByDescending(c => (int)c.Level).ThenBy(c => c.Port).ToList();
+        }
+
+        private string DiscoverDshUrl()
+        {
+            var cands = ScanDshCandidates();
+            var strong = cands.Where(c => c.Level == DshProbeLevel.Strong).ToList();
+            if (strong.Count > 0) return strong[0].Url;
+            return cands.Count > 0 ? cands[0].Url : null;
         }
 
         /// <summary>把发现的 DSH 地址写回 SurfCore 的 config.json（保留其余格式）。</summary>
@@ -1956,66 +1999,135 @@ namespace Saber
 
         private bool SyncDshSync(bool interactive)
         {
-            Cursor = Cursors.WaitCursor;
-            bool ok = false;
-            string output = "同步未执行。";
-            string tempUrl = null;
+            return PerformDshSync(interactive, true).Ok;
+        }
+
+        internal DshSyncResult SyncDshForCli()
+        {
+            return PerformDshSync(false, false);
+        }
+
+        /// <summary>
+        /// 同步 DSH：当前地址健康则不动；唯一强候选自动写回；多强/仅弱候选需要用户选择，不自动改配置。
+        /// uiThread=false 时不操作界面也不重载配置（调用方在 UI 线程收尾）。
+        /// </summary>
+        private DshSyncResult PerformDshSync(bool interactive, bool uiThread)
+        {
+            var result = new DshSyncResult();
+            if (uiThread) Cursor = Cursors.WaitCursor;
             try
             {
-                if (Http.LooksLikeDsh(_dshUrl, 1500))
+                var current = Http.ProbeDsh(_dshUrl, 1500, null);
+                if (current.Level != DshProbeLevel.None)
                 {
-                    ok = true;
-                    output = "当前地址可用，无需修改：" + _dshUrl;
+                    result.Ok = true;
+                    result.Code = 0;
+                    result.Url = _dshUrl;
+                    result.Message = "当前地址可用，无需修改：" + _dshUrl +
+                        (current.Level == DshProbeLevel.Weak ? "（" + current.Evidence + "）" : "");
                 }
                 else
                 {
-                    var found = DiscoverDshUrl();
-                    if (found == null)
+                    var cands = ScanDshCandidates();
+                    result.Candidates = cands;
+                    var strong = cands.Where(c => c.Level == DshProbeLevel.Strong).ToList();
+                    DshCandidate chosen = null;
+                    bool auto = false;
+                    if (strong.Count == 1)
                     {
-                        ok = false;
-                        output = "端口扫描没有发现 DSH Web。请确认 DeepSeek Harness 已启动；若装了多份，可在设置里手动填写地址。";
+                        chosen = strong[0];
+                        auto = true;
                     }
-                    else if (WriteDshBaseUrl(found))
+                    else if (interactive && cands.Count > 0)
                     {
-                        ok = true;
-                        output = "已发现 DSH：" + found + "\r\n已写回 SurfCore\\config.json 的 dsh.baseUrl（下次启动桥接生效）。";
+                        chosen = DshPickerDialog.Pick(uiThread ? this : null, cands, strong.Count > 1);
+                    }
+                    if (chosen != null)
+                    {
+                        bool wrote = WriteDshBaseUrl(chosen.Url);
+                        if (wrote)
+                        {
+                            result.Ok = true;
+                            result.Code = 0;
+                            result.Url = chosen.Url;
+                            result.Message = "已" + (auto ? "自动" : "") + "同步 DSH：" + chosen.Url +
+                                "\r\n已写回 SurfCore\\config.json 的 dsh.baseUrl（下次启动桥接生效）。" +
+                                (chosen.Level == DshProbeLevel.Weak ? "\r\n注意：该候选未完全确认，已按你的选择采用。" : "");
+                        }
+                        else
+                        {
+                            result.Ok = false;
+                            result.Code = 2;
+                            result.Url = _dshUrl;
+                            result.Message = "发现 DSH 候选 " + chosen.Url + "，但写入 config.json 失败（可能权限不足或未找到 SurfCore 目录）；未修改当前地址。";
+                        }
+                    }
+                    else if (cands.Count == 0)
+                    {
+                        result.Ok = false;
+                        result.Code = 2;
+                        result.Url = _dshUrl;
+                        result.Message = "端口扫描没有发现 DSH Web。请确认 DeepSeek Harness 已启动；若装了多份，可在设置里手动填写地址。";
+                    }
+                    else if (strong.Count > 1)
+                    {
+                        result.Ok = false;
+                        result.Code = 3;
+                        result.Url = _dshUrl;
+                        result.Message = "发现 " + strong.Count + " 个可确认的 DSH 实例，未自动修改：\r\n" +
+                            string.Join("\r\n", strong.Select(c => "  " + c.Describe()).ToArray());
                     }
                     else
                     {
-                        ok = false;
-                        tempUrl = found;
-                        output = "发现 DSH 在 " + found + "，但写入 config.json 失败（可能权限不足）。\r\n本次会话已临时使用该地址，重启桥接前请手动修改 dsh.baseUrl。";
+                        result.Ok = false;
+                        result.Code = 3;
+                        result.Url = _dshUrl;
+                        result.Message = "只发现待确认的候选（未能确认进程身份），未自动修改：\r\n" +
+                            string.Join("\r\n", cands.Select(c => "  " + c.Describe()).ToArray());
                     }
                 }
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (uiThread) Cursor = Cursors.Default;
             }
-            Log.App("同步 DSH：" + output.Replace("\r\n", " "));
-            ReloadConfig();
-            if (tempUrl != null) _dshUrl = tempUrl;
-            RefreshStatus();
-            KickProbe();
-            if (interactive)
+            Log.App("同步 DSH：" + result.Message.Replace("\r\n", " ").Replace("\n", " "));
+            if (uiThread)
             {
-                MessageBox.Show(this, output + "\r\n\r\n当前 DSH 地址：" + (string.IsNullOrEmpty(_dshUrl) ? "未配置" : _dshUrl),
-                    "同步 DSH 端口", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                if (result.Ok)
+                {
+                    _settings.LastDshUrl = result.Url;
+                    try { SettingsStore.Save(_settings); } catch { }
+                    ReloadConfig();
+                }
+                RefreshStatus();
+                KickProbe();
+                if (interactive)
+                {
+                    MessageBox.Show(this, result.Message + "\r\n\r\n当前 DSH 地址：" + (string.IsNullOrEmpty(_dshUrl) ? "未配置" : _dshUrl),
+                        "同步 DSH 端口", MessageBoxButtons.OK, result.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                }
+                if (result.Ok && _settings.SaberChatter) ShowSaberLine("DSH 连上了。", null, null);
             }
-            if (ok && _settings.SaberChatter) ShowSaberLine("DSH 连上了。", null, null);
-            return ok;
+            return result;
         }
 
         private void SyncDshCore()
         {
             try
             {
-                if (Http.LooksLikeDsh(_dshUrl, 800)) return;
-                var found = DiscoverDshUrl();
-                if (found != null && WriteDshBaseUrl(found))
+                if (Http.ProbeDsh(_dshUrl, 800, null).Level != DshProbeLevel.None) return;
+                var res = PerformDshSync(false, false);
+                if (res.Ok)
                 {
+                    _settings.LastDshUrl = res.Url;
+                    try { SettingsStore.Save(_settings); } catch { }
                     ReloadConfig();
-                    Log.App("启动前同步 DSH → " + found);
+                    Log.App("启动前同步 DSH → " + res.Url);
+                }
+                else if (res.Candidates.Count > 0)
+                {
+                    Log.App("启动前 DSH 未切换：" + res.Message.Replace("\r\n", " "));
                 }
             }
             catch { }
@@ -2075,6 +2187,12 @@ namespace Saber
                 case "open-log": OpenFolder(Log.Dir); break;
                 case "components": ShowComponentsDialog(); break;
             }
+        }
+
+        private void ShowUpdateDialog()
+        {
+            using (var f = new UpdateDialog())
+                f.ShowDialog(this);
         }
 
         private void ShowComponentsDialog()
@@ -2145,13 +2263,15 @@ namespace Saber
             menu.Items.Add(MenuItem("设置…", delegate { ShowSettings(); }));
             menu.Items.Add(MenuItem("首次使用 / 外部组件…", delegate { ShowComponentsDialog(); }));
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(MenuItem("检查更新…", delegate { ShowUpdateDialog(); }));
             menu.Items.Add(MenuItem("同步 DSH 端口", delegate { SyncDshClicked(); }));
             menu.Items.Add(MenuItem("重置窗口位置", delegate { ResetWindowPosition(); }));
-            menu.Items.Add(MenuItem("打开应用目录", delegate { OpenFolder(SettingsStore.Root); }));
+            menu.Items.Add(MenuItem("打开应用目录", delegate { OpenFolder(SettingsStore.AppDir); }));
+            menu.Items.Add(MenuItem("打开数据目录", delegate { OpenFolder(SettingsStore.Root); }));
             menu.Items.Add(MenuItem("打开日志目录", delegate { OpenFolder(Log.Dir); }));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(MenuItem("归档旧启动脚本…", delegate { ArchiveOldBats(); }));
-            menu.Items.Add(MenuItem("关于 SnowLuma 控制台", delegate { ShowAbout(); }));
+            menu.Items.Add(MenuItem("关于 QQ养鱼一体化控制台", delegate { ShowAbout(); }));
             menu.Show(_btnMenu, new Point(0, _btnMenu.Height + 4));
         }
 
@@ -2179,13 +2299,14 @@ namespace Saber
         private void ShowAbout()
         {
             MessageBox.Show(this,
-                "SnowLuma 控制台 " + AppVersion + "\n\n" +
+                "QQ养鱼一体化控制台 " + AppVersion + "\n\n" +
                 "QQ 机器人 · 语音合成 · 桥接 一体化启动器\n\n" +
                 "替代桌面上这 5 个脚本：\n" +
                 "启动Saber语音 / 启动SnowLuma / 启动桥接 / 停止Saber / yu\n\n" +
                 "特点：端口就绪检测、安全停止校验、桥接锁保护、\n" +
                 "DSH 端口同步、自动重启、分服务日志、环境自检。\n\n" +
-                "应用目录：" + SettingsStore.Root,
+                "程序目录：" + SettingsStore.AppDir + "\n" +
+                "数据目录：" + SettingsStore.Root + (SettingsStore.Portable ? "（便携模式）" : ""),
                 "关于", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -2202,7 +2323,7 @@ namespace Saber
                     return;
                 }
                 var msg = "把以下脚本移动到应用目录的 archive 文件夹？\n\n" + string.Join("\n", found) +
-                          "\n\n移动后桌面只剩 SnowLuma 控制台快捷方式。";
+                          "\n\n移动后桌面只剩 QQ养鱼一体化控制台快捷方式。";
                 if (MessageBox.Show(this, msg, "归档旧启动脚本", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
                 var dir = Path.Combine(SettingsStore.Root, "archive", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -2409,14 +2530,15 @@ namespace Saber
 
             try
             {
-                var probe = Path.Combine(SettingsStore.Root, ".write-test");
-                File.WriteAllText(probe, "ok");
-                File.Delete(probe);
-                list.Add(CheckItem.Ok("应用目录", "可读写 · " + SettingsStore.Root));
+                string writeError;
+                if (SettingsStore.TestWritable(out writeError))
+                    list.Add(CheckItem.Ok("数据目录", "可读写 · " + SettingsStore.Root + (SettingsStore.Portable ? "（便携模式）" : "")));
+                else
+                    list.Add(CheckItem.Err("数据目录", writeError, null, null));
             }
             catch (Exception ex)
             {
-                list.Add(CheckItem.Err("应用目录", "不可写：" + ex.Message + "（请勿放在 Program Files）", null));
+                list.Add(CheckItem.Err("数据目录", "不可写：" + ex.Message, null, null));
             }
 
             return list;
@@ -2430,7 +2552,7 @@ namespace Saber
                 _tray = new NotifyIcon
                 {
                     Icon = Icon ?? SystemIcons.Application,
-                    Text = "SnowLuma 控制台",
+                    Text = "QQ养鱼一体化控制台",
                     Visible = true
                 };
                 var menu = new ContextMenuStrip { Font = Theme.F9, ShowImageMargin = false };
@@ -2479,7 +2601,7 @@ namespace Saber
             var running = _defs.Where(d => d.Id != "dsh" && IsServiceUp(d.Id)).Select(d => d.Title).ToList();
             if (running.Count > 0)
             {
-                int c = ChoiceDialog.Show(this, "退出 SnowLuma 控制台",
+                int c = ChoiceDialog.Show(this, "退出 QQ养鱼一体化控制台",
                     "以下服务仍在运行：\n" + string.Join("、", running) +
                     "\n\n退出后要保留它们吗？保留运行可以下次秒开；停止并退出会先安全关闭这些服务。",
                     new[] { "取消", "保留运行", "停止并退出" }, 0);
@@ -2521,7 +2643,7 @@ namespace Saber
                 Hide();
                 if (!_trayHintShown && _tray != null)
                 {
-                    _tray.ShowBalloonTip(2500, "SnowLuma 控制台", "已最小化到托盘，双击图标可重新打开。", ToolTipIcon.Info);
+                    _tray.ShowBalloonTip(2500, "QQ养鱼一体化控制台", "已最小化到托盘，双击图标可重新打开。", ToolTipIcon.Info);
                     _trayHintShown = true;
                 }
                 return;
@@ -2585,9 +2707,9 @@ namespace Saber
 
         internal bool SyncDshForTest(out string url)
         {
-            bool ok = SyncDshSync(false);
-            url = _dshUrl;
-            return ok;
+            var res = PerformDshSync(false, true);
+            url = res.Url;
+            return res.Ok;
         }
 
         public void PrepareForShot()

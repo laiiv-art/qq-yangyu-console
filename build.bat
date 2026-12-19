@@ -22,6 +22,7 @@ if not exist "%ROOT%assets\app.ico" (
 "%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 ^
  /out:"%ROOT%SnowLumaConsole.exe" ^
  /win32icon:"%ROOT%assets\app.ico" ^
+ /win32manifest:"%ROOT%app.manifest" ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll ^
  /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
  /resource:"%ROOT%components.json",SnowLuma.Components.json ^
@@ -36,10 +37,12 @@ if errorlevel 1 (
 
 echo.
 echo [OK] Build succeeded: SnowLumaConsole.exe
+if exist "%ROOT%app.config" copy /y "%ROOT%app.config" "%ROOT%SnowLumaConsole.exe.config" >nul
 
 set "DIST=%USERPROFILE%\Apps\SnowLumaConsole"
 if not exist "%DIST%" mkdir "%DIST%" 2>nul
 copy /y "%ROOT%SnowLumaConsole.exe" "%DIST%\SnowLumaConsole.exe" >nul 2>&1
+if exist "%ROOT%app.config" copy /y "%ROOT%app.config" "%DIST%\SnowLumaConsole.exe.config" >nul 2>&1
 if errorlevel 1 (
     echo [WARN] 编译成功，但复制到运行目录失败 ^(%DIST%^)。
     echo        请手动复制，或不要在工作区内直接运行。
