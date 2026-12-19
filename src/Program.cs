@@ -7,10 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyProduct("Saber 控制台")]
-[assembly: System.Reflection.AssemblyTitle("Saber 控制台")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyProduct("SnowLuma 控制台")]
+[assembly: System.Reflection.AssemblyTitle("SnowLuma 控制台")]
 
 namespace Saber
 {
@@ -43,16 +43,16 @@ namespace Saber
             Application.ThreadException += delegate (object s, ThreadExceptionEventArgs e)
             {
                 try { Log.App("未处理异常: " + e.Exception); } catch { }
-                MessageBox.Show(e.Exception.Message, "Saber 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(e.Exception.Message, "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
-            Log.App("Saber 控制台启动，参数：" + string.Join(" ", args));
+            Log.App("SnowLuma 控制台启动，参数：" + string.Join(" ", args));
 
             if (args.Any(a => string.Equals(a, "--version", StringComparison.OrdinalIgnoreCase)))
             {
-                string ver = "Saber 控制台 v" + System.Diagnostics.FileVersionInfo.GetVersionInfo(
+                string ver = "SnowLuma 控制台 v" + System.Diagnostics.FileVersionInfo.GetVersionInfo(
                     System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion;
                 if (Console.IsOutputRedirected) Console.WriteLine(ver);
-                else MessageBox.Show(ver, "Saber 控制台", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(ver, "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -116,14 +116,14 @@ namespace Saber
             }
 
             bool created;
-            _mutex = new Mutex(true, "Local\\SaberConsole_7f2c1e36", out created);
+            _mutex = new Mutex(true, "Local\\SnowLumaConsole_7f2c1e36", out created);
             if (!created)
             {
                 // 已经有实例在跑：通知它把窗口显示出来，而不是让用户对着“已运行”的提示干瞪眼。
                 bool woke = false;
                 try
                 {
-                    using (var ev = EventWaitHandle.OpenExisting("Local\\SaberConsole_Activate_7f2c1e36"))
+                    using (var ev = EventWaitHandle.OpenExisting("Local\\SnowLumaConsole_Activate_7f2c1e36"))
                     {
                         ev.Set();
                         woke = true;
@@ -132,8 +132,8 @@ namespace Saber
                 catch { }
                 if (!woke)
                 {
-                    MessageBox.Show("Saber 控制台已经在运行了，但没能唤醒它的窗口。\n\n请打开任务管理器结束 SaberConsole.exe 后重新双击。",
-                        "Saber 控制台", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("SnowLuma 控制台已经在运行了，但没能唤醒它的窗口。\n\n请打开任务管理器结束 SnowLumaConsole.exe 后重新双击。",
+                        "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 return;
             }
@@ -162,7 +162,7 @@ namespace Saber
             {
                 MessageBox.Show("程序遇到问题：" + ex.Message +
                     "\n\n详细信息已写入 logs\\crash.log，可把它发给维护者。",
-                    "Saber 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    "SnowLuma 控制台", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch { }
         }
@@ -352,7 +352,7 @@ namespace Saber
         {
             bool dump = args.Any(a => string.Equals(a, "--dump", StringComparison.OrdinalIgnoreCase));
             var report = new StringBuilder();
-            report.AppendLine("Saber 控制台自检  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            report.AppendLine("SnowLuma 控制台自检  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             report.AppendLine(new string('-', 72));
             var main = new MainForm(settings, true);
             try

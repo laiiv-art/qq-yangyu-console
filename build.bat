@@ -20,11 +20,11 @@ if not exist "%ROOT%assets\app.ico" (
 )
 
 "%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 ^
- /out:"%ROOT%SaberConsole.exe" ^
+ /out:"%ROOT%SnowLumaConsole.exe" ^
  /win32icon:"%ROOT%assets\app.ico" ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll ^
  /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
- /resource:"%ROOT%components.json",Saber.Components.json ^
+ /resource:"%ROOT%components.json",SnowLuma.Components.json ^
  "%ROOT%src\Core.cs" "%ROOT%src\Widgets.cs" "%ROOT%src\MainForm.cs" "%ROOT%src\Dialogs.cs" "%ROOT%src\Setup.cs" "%ROOT%src\Program.cs"
 
 if errorlevel 1 (
@@ -35,16 +35,16 @@ if errorlevel 1 (
 )
 
 echo.
-echo [OK] Build succeeded: SaberConsole.exe
+echo [OK] Build succeeded: SnowLumaConsole.exe
 
-set "DIST=%USERPROFILE%\Apps\SaberConsole"
+set "DIST=%USERPROFILE%\Apps\SnowLumaConsole"
 if not exist "%DIST%" mkdir "%DIST%" 2>nul
-copy /y "%ROOT%SaberConsole.exe" "%DIST%\SaberConsole.exe" >nul 2>&1
+copy /y "%ROOT%SnowLumaConsole.exe" "%DIST%\SnowLumaConsole.exe" >nul 2>&1
 if errorlevel 1 (
     echo [WARN] 编译成功，但复制到运行目录失败 ^(%DIST%^)。
     echo        请手动复制，或不要在工作区内直接运行。
 ) else (
-    echo [OK] 已同步到运行目录: %DIST%\SaberConsole.exe
+    echo [OK] 已同步到运行目录: %DIST%\SnowLumaConsole.exe
     echo      请用桌面快捷方式启动，不要在工作区内双击 exe。
 )
 exit /b 0

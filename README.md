@@ -1,7 +1,7 @@
-# Saber 控制台
+# SnowLuma 控制台
 
-> 把 QQ 机器人（SnowLuma）、GPT-SoVITS、voxd、SurfCore 桥接、DeepSeek Harness 五个本地服务的
-> 启动、停止、自检和日志，收进一个 Windows 窗口。
+> **SnowLuma QQ 机器人一体化启动器**（原名「Saber 控制台」）：把 QQ 机器人协议端（SnowLuma / OneBot）、
+> GPT-SoVITS、voxd、SurfCore 桥接、DeepSeek Harness 五个本地服务的启动、停止、自检和日志，收进一个 Windows 窗口。
 
 ![主界面](assets/shot-main.png)
 
@@ -28,13 +28,13 @@ DeepSeek Harness（DSH）各自都要手动开终端、等端口、看日志、�
   带按钮的项目可一键处理（同步 DSH、清理残留锁、归档旧脚本；缺失的组件显示「获取」）。
 - **首次使用 · 按需获取外部组件**：一个界面列出 5 个外部组件的状态（已就绪 / 未安装 / 需手动），
   勾选后「下载所选」或「一键下载全部」；下载前检查磁盘空间、校验 SHA-256 / SHA-512，
-  临时文件只放在 `%TEMP%\saber-setup` 并自动清理，不覆盖已有配置。
+  临时文件只放在 `%TEMP%\snowluma-setup` 并自动清理，不覆盖已有配置。
   仓库不打包任何组件，只引用官方发布地址；也可以不用界面，直接跑 `获取外部组件.cmd`。
 - **DSH 端口同步**：扫描本机 127.0.0.1 监听端口，用 `/api/status` 识别 DSH，把地址写回
   `surfcore\config.json`（原文件自动备份为 `config.json.bak`）。
 - **日志查看**：应用 / 桥接 / SnowLuma / GPT-SoVITS / voxd 五个来源，只读尾部 240 行，支持刷新与打开目录。
 - **托盘与窗口**：关闭即退出（默认）或最小化到托盘，可在设置里切换；窗口跑丢可「重置窗口位置」。
-- **Saber 互动**（可关）：背景插画、点左上角头像摸头（羁绊值持久化）、情境台词。
+- **Saber 看板娘互动**（可关）：背景插画、点左上角头像摸头（羁绊值持久化）、情境台词。
 
 | 设置 | 自检 |
 | --- | --- |
@@ -64,7 +64,7 @@ build.bat
 ```
 
 需要 Windows 自带的 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`（.NET Framework 4.x）。
-编译产物为 `SaberConsole.exe`，直接双击运行。也可以把源码放进任意目录用 Visual Studio / `dotnet` 之外的
+编译产物为 `SnowLumaConsole.exe`，直接双击运行。也可以把源码放进任意目录用 Visual Studio / `dotnet` 之外的
 任意 C# 编译器编译（入口 `src\Program.cs`）。
 
 > 小提示：如果 exe 放在被某种策略限制写入的目录（例如某些工具的工作区沙箱），
@@ -83,13 +83,13 @@ build.bat
 | `--components-run <计划>` `--components-out <文件>` | 无界面执行组件获取计划（如 `all`、`only:node,snowluma`）并输出结果 |
 | `--version` | 打印版本号 |
 
-维护与测试：清单可用环境变量 `SABER_COMPONENTS_JSON=<路径>` 临时覆盖（不改代码、不改内置清单）。
+维护与测试：清单可用环境变量 `SNOWLUMA_COMPONENTS_JSON=<路径>` 临时覆盖（旧的 `SABER_COMPONENTS_JSON` 仍兼容；不改代码、不改内置清单）。
 
 ## 目录结构
 
 ```
-Saber控制台\
-├─ SaberConsole.exe        主程序
+SnowLumaConsole\
+├─ SnowLumaConsole.exe        主程序
 ├─ build.bat               一键编译（系统自带 csc）
 ├─ components.json         外部组件清单（内嵌进 exe，脚本共用）
 ├─ 获取外部组件.cmd          命令行版组件获取（调用 scripts\setup-components.ps1）

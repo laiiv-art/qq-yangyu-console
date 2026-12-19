@@ -16,7 +16,7 @@ namespace Saber
 {
     internal class MainForm : Form
     {
-        public const string AppVersion = "1.2.0";
+        public const string AppVersion = "1.3.0";
 
         private AppSettings _settings;
         private SurfConfig _cfg;
@@ -111,7 +111,7 @@ namespace Saber
             _tips = new ToolTip();
             _tips.AutoPopDelay = 12000;
 
-            Text = "Saber 控制台";
+            Text = "SnowLuma 控制台";
             Font = Theme.F9;
             BackColor = Theme.Bg;
             ClientSize = new Size(1020, 762);
@@ -157,7 +157,7 @@ namespace Saber
                     {
                         try
                         {
-                            _tray.ShowBalloonTip(2500, "Saber 控制台",
+                            _tray.ShowBalloonTip(2500, "SnowLuma 控制台",
                                 "已收到托盘区，双击托盘图标可以重新打开；双击桌面快捷方式也能把它叫出来。",
                                 ToolTipIcon.Info);
                         }
@@ -180,7 +180,7 @@ namespace Saber
             try
             {
                 _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset,
-                    "Local\\SaberConsole_Activate_7f2c1e36", out _activateCreated);
+                    "Local\\SnowLumaConsole_Activate_7f2c1e36", out _activateCreated);
                 _activateCreated = true;
             }
             catch (Exception ex)
@@ -293,7 +293,7 @@ namespace Saber
 
             var title = new Label
             {
-                Text = "Saber 控制台",
+                Text = "SnowLuma 控制台",
                 Font = Theme.F16B,
                 ForeColor = Theme.Text,
                 BackColor = Color.Transparent,
@@ -1623,7 +1623,7 @@ namespace Saber
             if (!def.Names.Any(x => x.Equals(n, StringComparison.OrdinalIgnoreCase)))
             {
                 reason = "端口 " + (def.Ports.Length > 0 ? def.Ports[0].ToString() : "?") +
-                         " 被 " + name + "（PID " + pid + "）占用，它不是 Saber 组件。";
+                         " 被 " + name + "（PID " + pid + "）占用，它不是控制台托管的组件。";
                 return false;
             }
             if (!string.IsNullOrEmpty(d.CommandLine) && def.CmdHints.Length > 0)
@@ -2151,7 +2151,7 @@ namespace Saber
             menu.Items.Add(MenuItem("打开日志目录", delegate { OpenFolder(Log.Dir); }));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(MenuItem("归档旧启动脚本…", delegate { ArchiveOldBats(); }));
-            menu.Items.Add(MenuItem("关于 Saber 控制台", delegate { ShowAbout(); }));
+            menu.Items.Add(MenuItem("关于 SnowLuma 控制台", delegate { ShowAbout(); }));
             menu.Show(_btnMenu, new Point(0, _btnMenu.Height + 4));
         }
 
@@ -2179,7 +2179,7 @@ namespace Saber
         private void ShowAbout()
         {
             MessageBox.Show(this,
-                "Saber 控制台 " + AppVersion + "\n\n" +
+                "SnowLuma 控制台 " + AppVersion + "\n\n" +
                 "QQ 机器人 · 语音合成 · 桥接 一体化启动器\n\n" +
                 "替代桌面上这 5 个脚本：\n" +
                 "启动Saber语音 / 启动SnowLuma / 启动桥接 / 停止Saber / yu\n\n" +
@@ -2202,7 +2202,7 @@ namespace Saber
                     return;
                 }
                 var msg = "把以下脚本移动到应用目录的 archive 文件夹？\n\n" + string.Join("\n", found) +
-                          "\n\n移动后桌面只剩 Saber 控制台快捷方式。";
+                          "\n\n移动后桌面只剩 SnowLuma 控制台快捷方式。";
                 if (MessageBox.Show(this, msg, "归档旧启动脚本", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
                 var dir = Path.Combine(SettingsStore.Root, "archive", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -2430,7 +2430,7 @@ namespace Saber
                 _tray = new NotifyIcon
                 {
                     Icon = Icon ?? SystemIcons.Application,
-                    Text = "Saber 控制台",
+                    Text = "SnowLuma 控制台",
                     Visible = true
                 };
                 var menu = new ContextMenuStrip { Font = Theme.F9, ShowImageMargin = false };
@@ -2479,7 +2479,7 @@ namespace Saber
             var running = _defs.Where(d => d.Id != "dsh" && IsServiceUp(d.Id)).Select(d => d.Title).ToList();
             if (running.Count > 0)
             {
-                int c = ChoiceDialog.Show(this, "退出 Saber 控制台",
+                int c = ChoiceDialog.Show(this, "退出 SnowLuma 控制台",
                     "以下服务仍在运行：\n" + string.Join("、", running) +
                     "\n\n退出后要保留它们吗？保留运行可以下次秒开；停止并退出会先安全关闭这些服务。",
                     new[] { "取消", "保留运行", "停止并退出" }, 0);
@@ -2521,7 +2521,7 @@ namespace Saber
                 Hide();
                 if (!_trayHintShown && _tray != null)
                 {
-                    _tray.ShowBalloonTip(2500, "Saber 控制台", "已最小化到托盘，双击图标可重新打开。", ToolTipIcon.Info);
+                    _tray.ShowBalloonTip(2500, "SnowLuma 控制台", "已最小化到托盘，双击图标可重新打开。", ToolTipIcon.Info);
                     _trayHintShown = true;
                 }
                 return;

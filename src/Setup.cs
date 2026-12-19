@@ -73,14 +73,15 @@ namespace Saber
     // 外部组件清单 + 下载 / 校验 / 解压。界面只用这里的 Composition；UI 在 Dialogs.cs。
     internal static class Setup
     {
-        public const string ResourceName = "Saber.Components.json";
+        public const string ResourceName = "SnowLuma.Components.json";
 
         // ───────────── 清单 ─────────────
         public static List<ComponentDef> LoadCatalog(out string source)
         {
             source = "内置清单";
             string json = null;
-            var env = Environment.GetEnvironmentVariable("SABER_COMPONENTS_JSON");
+            var env = Environment.GetEnvironmentVariable("SNOWLUMA_COMPONENTS_JSON");
+            if (string.IsNullOrEmpty(env)) env = Environment.GetEnvironmentVariable("SABER_COMPONENTS_JSON");
             if (!string.IsNullOrEmpty(env) && File.Exists(env))
             {
                 try { json = File.ReadAllText(env, Encoding.UTF8); source = env; }
@@ -322,7 +323,7 @@ namespace Saber
             if (def == null) { res.Message = "清单项为空"; return res; }
             if (string.IsNullOrEmpty(def.AssetUrl)) { res.Message = "清单缺少下载地址"; return res; }
             string fileName = string.IsNullOrEmpty(def.FileName) ? SafeFileNameFromUrl(def.AssetUrl) : def.FileName;
-            string tempRoot = Path.Combine(Path.GetTempPath(), "saber-setup");
+            string tempRoot = Path.Combine(Path.GetTempPath(), "snowluma-setup");
             string part = Path.Combine(tempRoot, fileName + ".part");
             string archive = Path.Combine(tempRoot, fileName);
             string extractDir = Path.Combine(tempRoot, def.Id + "-extract");
@@ -493,7 +494,7 @@ namespace Saber
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "SaberConsole/1.2 (+external-component-downloader)";
+                req.UserAgent = "SnowLumaConsole/1.3 (+external-component-downloader)";
                 req.AllowAutoRedirect = true;
                 req.Timeout = 30000;
                 req.ReadWriteTimeout = 60000;

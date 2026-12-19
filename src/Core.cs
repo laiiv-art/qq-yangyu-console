@@ -562,7 +562,7 @@ namespace Saber
                 req.Proxy = null;
                 req.KeepAlive = false;
                 req.AllowAutoRedirect = true;
-                req.UserAgent = "SaberConsole/1.0";
+                req.UserAgent = "SnowLumaConsole/1.3";
                 try
                 {
                     using (var resp = (HttpWebResponse)req.GetResponse())

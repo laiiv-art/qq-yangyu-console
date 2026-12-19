@@ -1537,7 +1537,7 @@ namespace Saber
                         catch { }
                     }
                 }
-                OpenUrl("https://github.com/laiiv-art/saber-console/blob/main/docs/%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8.md");
+                OpenUrl("https://github.com/laiiv-art/snowluma-qqbot-console/blob/main/docs/%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8.md");
             }
             catch (Exception ex)
             {

@@ -1,7 +1,7 @@
 ﻿<#
-Saber 控制台 · 外部组件获取脚本
+SnowLuma 控制台 · 外部组件获取脚本
 纯文本脚本，读取 components.json，只从清单里的官方地址下载，并做 SHA-256 / SHA-512 校验。
-不修改 SaberConsole 的 settings.json；如需自定义目录，用 -InstallDir 或先改清单里的 installDir。
+不修改 SnowLumaConsole 的 settings.json；如需自定义目录，用 -InstallDir 或先改清单里的 installDir。
 #>
 param(
     [switch]$All,
@@ -178,7 +178,7 @@ function Show-Docs {
         if (Test-Path -LiteralPath $p) { Start-Process -FilePath $p; return }
     }
     Write-Host '未找到 docs\首次使用.md，正在打开项目主页…' -ForegroundColor Yellow
-    Start-Process 'https://github.com/laiiv-art/saber-console#首次使用'
+    Start-Process 'https://github.com/laiiv-art/snowluma-qqbot-console#首次使用'
 }
 
 function Get-InstallList([string[]]$ids) {
@@ -239,7 +239,7 @@ function Invoke-Batch([string[]]$ids) {
 
 function Install-One($c) {
     $target = Get-Target $c
-    $tempRoot = Join-Path $env:TEMP 'saber-setup'
+    $tempRoot = Join-Path $env:TEMP 'snowluma-setup'
     $file = [string]$c.fileName
     if ([string]::IsNullOrEmpty($file)) {
         try { $file = [IO.Path]::GetFileName(([Uri]$c.assetUrl).AbsolutePath) } catch { $file = ($c.id + '.download') }
@@ -264,7 +264,7 @@ function Install-One($c) {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
         Write-Host ('  下载：' + [string]$c.assetUrl)
         $wc = New-Object Net.WebClient
-        $wc.Headers.Add('User-Agent', 'SaberConsole-Setup/1.2')
+        $wc.Headers.Add('User-Agent', 'SnowLumaConsole-Setup/1.3')
         $wc.DownloadFile([string]$c.assetUrl, $part)
 
         if ($c.sha256) {
@@ -373,7 +373,7 @@ if ($WhatIf) {
 while ($true) {
     Clear-Host
     Write-Host ''
-    Write-Host '  Saber 控制台 · 外部组件获取' -ForegroundColor Cyan
+    Write-Host '  SnowLuma 控制台 · 外部组件获取' -ForegroundColor Cyan
     Write-Host ('  清单：' + $Manifest)
     Show-Table
     Write-Host '  1) 下载安装所有缺失的自动组件'
