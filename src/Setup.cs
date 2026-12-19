@@ -76,8 +76,7 @@ namespace Saber
         public string Updated = "";
         public string CatalogUrl = "";
         public string Source = "";
-        public bool FromCache;
-    }
+        public bool FromCache;        public string Error = "";    }
 
     internal class UpdateInfo
     {
@@ -97,9 +96,9 @@ namespace Saber
     {
         public const string ResourceName = "SnowLuma.Components.json";
         public const int MaxManifestBytes = 512 * 1024;
-        public const string DefaultUpdateApi = "https://api.github.com/repos/laiiv-art/qq-yangyu-console/releases/latest";
-        public const string DefaultReleasePage = "https://github.com/laiiv-art/qq-yangyu-console/releases";
-        public const string DefaultCatalogUrl = "https://raw.githubusercontent.com/laiiv-art/qq-yangyu-console/main/components.json";
+        public const string DefaultUpdateApi = AppInfo.DefaultUpdateApi;
+        public const string DefaultReleasePage = AppInfo.DefaultReleasePage;
+        public const string DefaultCatalogUrl = AppInfo.DefaultCatalogUrl;
 
         public static string CacheManifestPath
         {
@@ -118,45 +117,56 @@ namespace Saber
         {
             string env = Environment.GetEnvironmentVariable("SNOWLUMA_COMPONENTS_JSON");
             if (string.IsNullOrEmpty(env)) env = Environment.GetEnvironmentVariable("SABER_COMPONENTS_JSON");
-            if (!string.IsNullOrEmpty(env) && File.Exists(env))
+            if (!string.IsNullOrEmpty(env))
             {
+                if (!File.Exists(env)) return EmptyCatalog("自定义清单", "找不到环境变量 SNOWLUMA_COMPONENTS_JSON 指定的清单：" + env);
                 try
                 {
                     var fromEnv = ParseCatalogInfo(File.ReadAllText(env, Encoding.UTF8), false);
-                    if (fromEnv.Components.Count > 0) { fromEnv.Source = env; return fromEnv; }
+                    if (fromEnv.Components.Count == 0) return EmptyCatalog(env, "自定义清单里没有组件");
+                    fromEnv.Source = env;
+                    return fromEnv;
                 }
-                catch { }
-                return FallbackInfo("备用列表（清单解析失败）");
+                catch (Exception ex)
+                {
+                    return EmptyCatalog(env, "自定义清单解析失败：" + ex.Message);
+                }
             }
 
             CatalogInfo embedded = null;
+            string embeddedError = null;
             try
             {
-                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
+                using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
                 {
-                    if (s != null)
-                        using (var r = new StreamReader(s, Encoding.UTF8))
+                    if (stream == null) embeddedError = "程序里缺少内置组件清单（" + ResourceName + "）";
+                    else
+                        using (var reader = new StreamReader(stream, Encoding.UTF8))
                         {
-                            var parsed = ParseCatalogInfo(r.ReadToEnd(), false);
+                            var parsed = ParseCatalogInfo(reader.ReadToEnd(), false);
                             if (parsed.Components.Count > 0) { parsed.Source = "内置清单"; embedded = parsed; }
+                            else embeddedError = "内置组件清单里没有组件";
                         }
                 }
             }
-            catch { embedded = null; }
+            catch (Exception ex) { embeddedError = "内置组件清单损坏：" + ex.Message; }
 
             CatalogInfo cached = null;
-            try
+            string cachePath = CacheManifestPath;
+            if (File.Exists(cachePath))
             {
-                string cachePath = CacheManifestPath;
-                if (File.Exists(cachePath))
+                try
                 {
                     var parsed = ParseCatalogInfo(File.ReadAllText(cachePath, Encoding.UTF8), true);
                     parsed.Source = cachePath;
                     parsed.FromCache = true;
                     cached = parsed;
                 }
+                catch (Exception ex)
+                {
+                    Log.App("忽略损坏的清单缓存：" + ex.Message);
+                }
             }
-            catch { cached = null; }
 
             if (cached != null)
             {
@@ -164,27 +174,18 @@ namespace Saber
                 if (CompareCatalogUpdated(cached.Updated, embedded.Updated) >= 0) return cached;
             }
             if (embedded != null) return embedded;
-            return FallbackInfo("备用列表（未找到清单）");
+            if (cached != null) return cached;
+            return EmptyCatalog("清单不可用", embeddedError ?? "没有可用的组件清单");
         }
 
-        private static CatalogInfo FallbackInfo(string source)
+        private static CatalogInfo EmptyCatalog(string source, string error)
         {
             var info = new CatalogInfo();
-            info.Components = Fallback();
             info.Source = source;
+            info.Error = error ?? "没有可用的组件清单";
             info.CatalogUrl = DefaultCatalogUrl;
+            Log.App("组件清单不可用：" + info.Error);
             return info;
-        }
-
-        private static List<ComponentDef> Fallback()
-        {
-            var list = new List<ComponentDef>();
-            list.Add(Manual("dsh", "DeepSeek Harness", "DSH", "本地 Agent 运行时（桌面端）", "https://github.com/deepseek-ai/deepseek-harness/releases", "%LOCALAPPDATA%\\Programs\\DeepSeek Harness", new[] { "resources\\app.asar" }, 312770288));
-            list.Add(Manual("node", "Node.js", "Node", "JavaScript 运行时（桥接依赖，要求 ≥ 22.13）", "https://nodejs.org/en/download", "%USERPROFILE%\\Apps\\nodejs", new[] { "node.exe" }, 35732120));
-            list.Add(Manual("snowluma", "SnowLuma", "", "QQ 协议端（OneBot，WebUI 5099）", "https://github.com/TomyJan/SnowLuma/releases/tag/v2.4.2", "%USERPROFILE%\\Apps\\SnowLuma", new[] { "index.mjs", "node.exe" }, 43361462));
-            list.Add(Manual("surfcore", "SurfCore", "", "QQ ↔ DSH 消息桥接（:3100）", "https://github.com/Mieksido/surfcore", "%USERPROFILE%\\surfcore", new[] { "src\\bridge.js" }, 13762439));
-            list.Add(Manual("voice-pack", "语音包", "SurfVoiceLocal", "voxd + GPT-SoVITS + 模型（约 7.3 GB）", "https://github.com/Mieksido/surfvoicelocal/releases/tag/v0.1.0", "%USERPROFILE%\\surfcore\\state\\voice-packs\\voice-local", new[] { ".venv\\Scripts\\pythonw.exe", ".venv-gsv\\Scripts\\pythonw.exe", "vendor\\GPT-SoVITS\\code\\api_v2.py", "config.toml" }, 0));
-            return list;
         }
 
         public static CatalogInfo ParseCatalogInfo(string json, bool strict)
@@ -203,11 +204,6 @@ namespace Saber
                 if (!ValidateCatalog(info, out error)) throw new InvalidOperationException(error);
             }
             return info;
-        }
-
-        private static List<ComponentDef> ParseCatalog(string json)
-        {
-            return ParseCatalogInfo(json, false).Components;
         }
 
         private static List<ComponentDef> ParseComponents(Dictionary<string, object> root)
@@ -503,7 +499,7 @@ namespace Saber
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "GET";
-                req.UserAgent = "SnowLumaConsole/1.5";
+                req.UserAgent = AppInfo.UserAgent;
                 req.Accept = githubApi ? "application/vnd.github+json" : "application/json";
                 req.Proxy = null;
                 req.AllowAutoRedirect = true;
@@ -589,14 +585,6 @@ namespace Saber
                 try { result.Add(Convert.ToInt32(o)); } catch { }
             }
             return result;
-        }
-
-        private static ComponentDef Manual(string id, string name, string shortName, string role, string page, string dir, string[] expect, long size)
-        {
-            var c = new ComponentDef();
-            c.Id = id; c.Name = name; c.ShortName = shortName; c.Role = role; c.DownloadPage = page;
-            c.InstallDir = dir; c.Kind = "manual"; c.ExpectFiles = expect.ToList(); c.SizeBytes = size;
-            return c;
         }
 
         // ───────────── 状态检测 ─────────────
@@ -870,7 +858,7 @@ namespace Saber
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "SnowLumaConsole/1.5 (+external-component-downloader)";
+                req.UserAgent = AppInfo.UserAgent;
                 req.AllowAutoRedirect = true;
                 req.Timeout = 30000;
                 req.ReadWriteTimeout = 60000;

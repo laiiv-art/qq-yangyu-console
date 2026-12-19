@@ -100,6 +100,7 @@ build.bat
 维护与测试：清单可用环境变量 `SNOWLUMA_COMPONENTS_JSON=<路径>` 临时覆盖（旧的 `SABER_COMPONENTS_JSON` 仍兼容；不改代码、不改内置清单）；
 更新检查可用 `SNOWLUMA_UPDATE_API` 指向测试地址；`SNOWLUMA_DATA_DIR` 指定数据目录，`--portable` / exe 旁 `portable.txt` 启用便携模式。
 脚本 `scripts/check-links.mjs` 可本地检查清单链接，GitHub Actions 每周巡检并支持手动触发。
+自动化测试：`powershell -ExecutionPolicy Bypass -File tests\run.ps1`（本地 HTTP 夹具覆盖组件下载/校验/磁盘不足/取消、清单刷新与降级保护、检查更新、链接巡检、DSH 探测分级、自检与仓库一致性，测试数据只写 `tests\.work`）；推送到 GitHub 后由 `.github\workflows\ci.yml` 在 Linux 与 Windows 上自动执行。
 
 ## 目录结构
 
@@ -112,9 +113,12 @@ SnowLumaConsole\
 ├─ components.json         外部组件清单（内嵌进 exe，脚本共用）
 ├─ 获取外部组件.cmd          命令行版组件获取（调用 scripts\setup-components.ps1）
 ├─ scripts\                组件获取脚本，以及 check-links.mjs 链接巡检
-├─ .github\workflows\         GitHub Actions（每周清单链接巡检）
+├─ .github\workflows\         GitHub Actions（CI 构建测试 + 每周清单链接巡检）
 ├─ docs\首次使用.md         外部组件获取指南（安装位置、校验、FAQ）
-├─ src\                    C# 源码：Core / Widgets / MainForm / Dialogs / Setup / Program
+├─ src\                    C# 源码（按职责拆分：Core 基础/配置/HTTP，MainForm 与 MainForm.Ui 主窗口，
+│                             各对话框，Supervisor 服务守护，Setup 组件安装，Program/CommandLine/Diagnostics
+│                             启动与命令行，SelfCheck 自检等）
+├─ tests\                   自动化测试（run.ps1 + 本地 HTTP 夹具 + 一致性检查）
 ├─ assets\                 图标、头像、背景插画与界面截图
 ├─ 使用说明.md              完整使用说明
 ├─ 审查报告.md              旧 .bat 脚本的问题清单与对照

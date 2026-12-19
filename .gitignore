@@ -10,5 +10,8 @@ settings.json
 bin/
 obj/
 
+# 测试临时目录
+tests/.work/
+
 # 构建产物（app.config 复制为 exe.config）
 *.exe.config

@@ -26,12 +26,12 @@ if not exist "%ROOT%assets\app.ico" (
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll ^
  /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
  /resource:"%ROOT%components.json",SnowLuma.Components.json ^
- "%ROOT%src\Core.cs" "%ROOT%src\Widgets.cs" "%ROOT%src\MainForm.cs" "%ROOT%src\Dialogs.cs" "%ROOT%src\Setup.cs" "%ROOT%src\Program.cs"
+ "%ROOT%src\AppInfo.cs" "%ROOT%src\CheckForm.cs" "%ROOT%src\ChoiceDialog.cs" "%ROOT%src\CommandLine.cs" "%ROOT%src\ComponentBatchRunner.cs" "%ROOT%src\ComponentRow.cs" "%ROOT%src\Core.cs" "%ROOT%src\Diagnostics.cs" "%ROOT%src\DshDiscovery.cs" "%ROOT%src\DshPickerDialog.cs" "%ROOT%src\FirstRunDialog.cs" "%ROOT%src\MainForm.Ui.cs" "%ROOT%src\MainForm.cs" "%ROOT%src\Program.cs" "%ROOT%src\SelfCheck.cs" "%ROOT%src\Services.cs" "%ROOT%src\SettingsForm.cs" "%ROOT%src\Setup.cs" "%ROOT%src\Supervisor.cs" "%ROOT%src\UpdateDialog.cs" "%ROOT%src\Widgets.cs"
 
 if errorlevel 1 (
     echo.
     echo [FAILED] Build failed. See the compiler messages above.
-    pause
+    if not defined CI pause
     exit /b 1
 )
 

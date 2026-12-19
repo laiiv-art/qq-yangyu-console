@@ -889,7 +889,7 @@ namespace Saber
                 req.Proxy = null;
                 req.KeepAlive = false;
                 req.AllowAutoRedirect = true;
-                req.UserAgent = "SnowLumaConsole/1.5";
+                req.UserAgent = AppInfo.UserAgent;
                 try
                 {
                     using (var resp = (HttpWebResponse)req.GetResponse())
@@ -989,6 +989,11 @@ namespace Saber
                 }
                 return result;
             }
+            if (status.Status == 0 && !string.IsNullOrEmpty(status.Error))
+            {
+                result.Evidence = "请求失败：" + status.Error;
+                return result;
+            }
             var root = Get(baseTrim + "/", Math.Min(timeoutMs, 1500));
             if (root.Status == 200 && root.Server != null &&
                 root.Server.ToLowerInvariant().Contains("dsh"))
@@ -996,6 +1001,8 @@ namespace Saber
                 result.Level = DshProbeLevel.Weak;
                 result.Evidence = "Server 头包含 dsh（未确认实例）";
             }
+            if (result.Level == DshProbeLevel.None && root.Status == 0 && !string.IsNullOrEmpty(root.Error))
+                result.Evidence = "请求失败：" + root.Error;
             return result;
         }
     }
@@ -1316,6 +1323,7 @@ namespace Saber
     {
         private static readonly object Gate = new object();
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+        private static readonly Dictionary<string, DateTime> OnceSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
         public static string Dir
         {
@@ -1361,6 +1369,19 @@ namespace Saber
         public static void App(string message)
         {
             AppendRaw("app.log", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + message);
+        }
+
+        // 同一类反复出现的非致命错误做节流，避免日志被刷屏（30 秒内只记一次）。
+        public static void Once(string key, string message, int suppressSeconds = 30)
+        {
+            DateTime now = DateTime.Now;
+            lock (Gate)
+            {
+                DateTime last;
+                if (OnceSeen.TryGetValue(key ?? "", out last) && (now - last).TotalSeconds < suppressSeconds) return;
+                OnceSeen[key ?? ""] = now;
+            }
+            App(message);
         }
 
         public static string Tail(string fileName, int maxLines)
