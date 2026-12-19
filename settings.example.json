@@ -1,0 +1,18 @@
+{
+  "Paths": {
+    "SnowLuma": "D:\\SnowLuma\\SnowLuma-v2.4.2-win-x64",
+    "SurfCore": "C:\\Users\\<YourName>\\surfcore",
+    "VoicePack": "C:\\Users\\<YourName>\\surfcore\\state\\voice-packs\\voice-local",
+    "Node": "C:\\Program Files\\nodejs\\node.exe",
+    "DshDesktop": "D:\\DeepSeekHarness"
+  },
+  "OpenQQOnStart": true,
+  "AutoRestartBridge": true,
+  "CloseToTray": false,
+  "MinimizeToTray": true,
+  "LastDshUrl": "http://127.0.0.1:9284",
+  "ShowArt": true,
+  "SaberChatter": true,
+  "Bond": 0,
+  "Version": 2
+}

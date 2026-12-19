@@ -1,0 +1,11 @@
+# 运行产物与本地数据
+logs/
+archive/
+settings.json
+*.exe
+*.exe.disabled
+*.pdb
+*.user
+.vs/
+bin/
+obj/
