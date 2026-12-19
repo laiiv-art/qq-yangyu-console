@@ -1,5 +1,7 @@
 # QQ养鱼一体化控制台
 
+[English](README.en.md) | **简体中文**
+
 > **QQ养鱼一体化控制台**（QQ 机器人 × 语音合成 × 桥接一体化启动器；原名「SnowLuma 控制台」「Saber 控制台」）：把 QQ 机器人协议端（SnowLuma / OneBot）、
 > GPT-SoVITS、voxd、SurfCore 桥接、DeepSeek Harness 五个本地服务的启动、停止、自检和日志，收进一个 Windows 窗口。
 
