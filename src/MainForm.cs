@@ -16,7 +16,7 @@ namespace Saber
 {
     internal class MainForm : Form
     {
-        public const string AppVersion = "1.1.0";
+        public const string AppVersion = "1.2.0";
 
         private AppSettings _settings;
         private SurfConfig _cfg;
@@ -2073,6 +2073,32 @@ namespace Saber
                 case "archive": ArchiveOldBats(); break;
                 case "settings": ShowSettings(); break;
                 case "open-log": OpenFolder(Log.Dir); break;
+                case "components": ShowComponentsDialog(); break;
+            }
+        }
+
+        private void ShowComponentsDialog()
+        {
+            using (var f = new FirstRunDialog(_settings))
+                f.ShowDialog(this);
+            RefreshBackdrop();
+            _header.Invalidate(true);
+        }
+
+        private void ApplySettingsUi()
+        {
+            ReloadConfig();
+            ApplyDefinitions();
+            RefreshStatus();
+            KickProbe();
+            UpdateBondLabel();
+            RefreshBackdrop();
+            _header.Invalidate(true);
+            if (_settings.SaberChatter) _chatterTimer.Start();
+            else
+            {
+                _chatterTimer.Stop();
+                HideBubbleNow();
             }
         }
 
@@ -2082,7 +2108,20 @@ namespace Saber
                           " · 桥接 " + _consolePort + " · voxd " + _voxdPort + " · GPT-SoVITS " + _gsvPort;
             using (var f = new SettingsForm(_settings, summary))
             {
-                if (f.ShowDialog(this) != DialogResult.OK) return;
+                if (f.ShowDialog(this) != DialogResult.OK)
+                {
+                    if (f.ComponentsChanged)
+                    {
+                        string warning;
+                        var reloaded = SettingsStore.Load(out warning);
+                        if (reloaded != null)
+                        {
+                            _settings = reloaded;
+                            ApplySettingsUi();
+                        }
+                    }
+                    return;
+                }
                 _settings = f.Result;
                 try
                 {
@@ -2093,19 +2132,10 @@ namespace Saber
                 {
                     MessageBox.Show(this, "保存设置失败：" + ex.Message, "设置", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
-                ReloadConfig();
-                ApplyDefinitions();
-                RefreshStatus();
-                KickProbe();
-                UpdateBondLabel();
-                RefreshBackdrop();
-                _header.Invalidate(true);
-                if (_settings.SaberChatter) _chatterTimer.Start();
-                else
-                {
-                    _chatterTimer.Stop();
-                    HideBubbleNow();
-                }
+                string warning2;
+                var after = SettingsStore.Load(out warning2);
+                if (after != null) _settings = after;
+                ApplySettingsUi();
             }
         }
 
@@ -2113,6 +2143,7 @@ namespace Saber
         {
             var menu = new ContextMenuStrip { Font = Theme.F9, ShowImageMargin = false, BackColor = Color.White };
             menu.Items.Add(MenuItem("设置…", delegate { ShowSettings(); }));
+            menu.Items.Add(MenuItem("首次使用 / 外部组件…", delegate { ShowComponentsDialog(); }));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(MenuItem("同步 DSH 端口", delegate { SyncDshClicked(); }));
             menu.Items.Add(MenuItem("重置窗口位置", delegate { ResetWindowPosition(); }));
@@ -2203,7 +2234,7 @@ namespace Saber
             var node = ResolveNode();
             var nodeVer = VersionUtil.NodeVersion(node);
             if (!File.Exists(node))
-                list.Add(CheckItem.Err("Node 运行时", "找不到 node.exe：" + node, null));
+                list.Add(CheckItem.Err("Node 运行时", "找不到 node.exe：" + node, "components", "获取"));
             else if (!VersionUtil.NodeAtLeast(nodeVer, 22, 13, 0))
                 list.Add(CheckItem.Err("Node 版本", "当前 " + (nodeVer ?? "未知") + "，桥接要求 >= 22.13.0", "settings"));
             else
@@ -2223,7 +2254,7 @@ namespace Saber
                 }
             }
             if (snowMissing.Count > 0)
-                list.Add(CheckItem.Err("SnowLuma 组件", string.Join("；", snowMissing), "settings"));
+                list.Add(CheckItem.Err("SnowLuma 组件", string.Join("；", snowMissing), "components", "获取"));
             else
                 list.Add(CheckItem.Ok("SnowLuma 组件", "index.mjs、node.exe 就绪 · " + snow));
 
@@ -2237,7 +2268,7 @@ namespace Saber
                 if (!Directory.Exists(Path.Combine(surf, "node_modules"))) surfMissing.Add("node_modules（未 npm install）");
             }
             if (surfMissing.Count > 0)
-                list.Add(CheckItem.Err("桥接组件", string.Join("；", surfMissing), "settings"));
+                list.Add(CheckItem.Err("桥接组件", string.Join("；", surfMissing), "components", "获取"));
             else
                 list.Add(CheckItem.Ok("桥接组件", "bridge.js、config.json、依赖就绪"));
 
@@ -2254,7 +2285,7 @@ namespace Saber
                 if (!File.Exists(Path.Combine(vp, "config.toml"))) voiceMissing.Add("config.toml");
             }
             if (voiceMissing.Count > 0)
-                list.Add(CheckItem.Err("语音组件", "缺少：" + string.Join("；", voiceMissing), "settings"));
+                list.Add(CheckItem.Err("语音组件", "缺少：" + string.Join("；", voiceMissing), "components", "获取"));
             else
                 list.Add(CheckItem.Ok("语音组件", "GPT-SoVITS、voxd、两个虚拟环境就绪"));
 

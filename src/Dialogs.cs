@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Saber
@@ -363,6 +366,9 @@ namespace Saber
         private readonly CheckBox _chkMinTray;
         private readonly CheckBox _chkShowArt;
         private readonly CheckBox _chkChatter;
+        private bool _componentsChanged;
+
+        public bool ComponentsChanged { get { return _componentsChanged; } }
 
         public SettingsForm(AppSettings current, string portSummary)
         {
@@ -463,6 +469,10 @@ namespace Saber
             var btnDetect = new ModernButton { Text = "自动检测", Size = new Size(92, 30), Font = Theme.F9 };
             btnDetect.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
             btnDetect.Click += delegate { AutoDetect(); };
+            var btnComponents = new ModernButton { Text = "获取外部组件", Size = new Size(108, 30), Font = Theme.F9 };
+            btnComponents.MakeOutline(Theme.Border, Theme.Primary);
+            btnComponents.Click += delegate { OpenComponents(); };
+            footer.Controls.Add(btnComponents);
             var btnCancel = new ModernButton { Text = "取消", Size = new Size(80, 30), Font = Theme.F9 };
             btnCancel.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
             btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
@@ -477,6 +487,7 @@ namespace Saber
                 btnSave.Location = new Point(footer.Width - 20 - btnSave.Width, 14);
                 btnCancel.Location = new Point(btnSave.Left - 8 - btnCancel.Width, 14);
                 btnDetect.Location = new Point(20, 14);
+                btnComponents.Location = new Point(btnDetect.Right + 8, 14);
             };
 
             Controls.Add(scroll);
@@ -611,7 +622,7 @@ namespace Saber
             _txtDsh.Text = p.DshDesktop;
         }
 
-        private void SaveAndClose()
+        private void SyncDraftFromFields()
         {
             _draft.Paths.SnowLuma = _txtSnow.Text.Trim().Trim('"');
             _draft.Paths.SurfCore = _txtSurf.Text.Trim().Trim('"');
@@ -624,6 +635,42 @@ namespace Saber
             _draft.ShowArt = _chkShowArt.Checked;
             _draft.SaberChatter = _chkChatter.Checked;
             _draft.MinimizeToTray = _chkMinTray.Checked;
+        }
+
+        private void SyncFieldsFromDraft()
+        {
+            _txtSnow.Text = _draft.Paths.SnowLuma ?? "";
+            _txtSurf.Text = _draft.Paths.SurfCore ?? "";
+            _txtVoice.Text = _draft.Paths.VoicePack ?? "";
+            _txtNode.Text = _draft.Paths.Node ?? "";
+            _txtDsh.Text = _draft.Paths.DshDesktop ?? "";
+        }
+
+        private void OpenComponents()
+        {
+            SyncDraftFromFields();
+            string warning;
+            var live = SettingsStore.Load(out warning);
+            using (var dlg = new FirstRunDialog(live))
+            {
+                dlg.ShowDialog(this);
+                if (!dlg.SettingsChanged) return;
+                _componentsChanged = true;
+                if (live.Paths != null)
+                {
+                    _draft.Paths.SnowLuma = live.Paths.SnowLuma;
+                    _draft.Paths.SurfCore = live.Paths.SurfCore;
+                    _draft.Paths.VoicePack = live.Paths.VoicePack;
+                    _draft.Paths.Node = live.Paths.Node;
+                    _draft.Paths.DshDesktop = live.Paths.DshDesktop;
+                }
+                SyncFieldsFromDraft();
+            }
+        }
+
+        private void SaveAndClose()
+        {
+            SyncDraftFromFields();
 
             if (string.IsNullOrEmpty(_draft.Paths.SnowLuma) || string.IsNullOrEmpty(_draft.Paths.SurfCore) ||
                 string.IsNullOrEmpty(_draft.Paths.VoicePack) || string.IsNullOrEmpty(_draft.Paths.Node))
@@ -646,6 +693,867 @@ namespace Saber
             Result = _draft;
             DialogResult = DialogResult.OK;
             Close();
+        }
+    }
+
+    // ── 外部组件：单行进度条 / 组件行 / 首次使用对话框 ──────────────────────
+
+    internal class LineProgress : Control
+    {
+        private double _value;
+
+        public LineProgress()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Height = 8;
+            TabStop = false;
+        }
+
+        public void SetValue(double value)
+        {
+            if (value < 0) value = 0;
+            if (value > 1) value = 1;
+            _value = value;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Backdrop.Clear(g, this);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float h = Height - 1;
+            float r = h / 2f;
+            using (var track = new SolidBrush(Color.FromArgb(226, 232, 240)))
+            using (var path = Theme.RoundRect(new RectangleF(0, 0, Width - 1, h), r))
+                g.FillPath(track, path);
+            if (_value > 0.001)
+            {
+                float w = Math.Max(h, (float)((Width - 1) * _value));
+                using (var fill = new SolidBrush(Theme.Primary))
+                using (var path = Theme.RoundRect(new RectangleF(0, 0, w, h), r))
+                    g.FillPath(fill, path);
+            }
+        }
+    }
+
+    internal class ComponentRow : CardPanel
+    {
+        private readonly ComponentDef _def;
+        private readonly Label _title, _detail, _badge;
+        private readonly CheckBox _check;
+        private readonly ModernButton _action;
+        private readonly ToolTip _tip = new ToolTip();
+        private bool _actionVisible;
+
+        public ComponentState State;
+        public string Error;
+        public event EventHandler CheckedChanged;
+        public event EventHandler ActionClicked;
+
+        public ComponentDef Def { get { return _def; } }
+        public bool Selected { get { return _check.Checked; } }
+        public void SetSelected(bool value) { _check.Checked = value; }
+
+        public ComponentRow(ComponentDef def)
+        {
+            _def = def;
+            Height = 66;
+            Margin = new Padding(0, 0, 0, 8);
+            Radius = 10;
+            BackColor = Color.White;
+
+            _check = new CheckBox
+            {
+                AutoSize = false,
+                Size = new Size(20, 20),
+                Location = new Point(12, 23),
+                BackColor = Color.White,
+                Text = "",
+                TabStop = true,
+            };
+            _check.CheckedChanged += delegate { var h = CheckedChanged; if (h != null) h(this, EventArgs.Empty); };
+            _title = new Label
+            {
+                AutoSize = false,
+                AutoEllipsis = true,
+                Font = Theme.F9B,
+                ForeColor = Theme.Text,
+                BackColor = Color.White,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            _detail = new Label
+            {
+                AutoSize = false,
+                AutoEllipsis = true,
+                Font = Theme.F85,
+                ForeColor = Theme.Muted,
+                BackColor = Color.White,
+                TextAlign = ContentAlignment.MiddleLeft,
+            };
+            _badge = new Label
+            {
+                AutoSize = false,
+                Font = Theme.F85,
+                BackColor = Color.White,
+                TextAlign = ContentAlignment.MiddleRight,
+                Size = new Size(86, 20),
+            };
+            _action = new ModernButton { Size = new Size(78, 26), Font = Theme.F85, Visible = false };
+            _action.MakeOutline(Theme.Border, Theme.Primary);
+            _action.Click += delegate { var h = ActionClicked; if (h != null) h(this, EventArgs.Empty); };
+
+            Controls.Add(_check);
+            Controls.Add(_title);
+            Controls.Add(_detail);
+            Controls.Add(_badge);
+            Controls.Add(_action);
+        }
+
+        private static string BadgeText(ComponentState st)
+        {
+            if (st.Ready) return "● 已就绪";
+            if (st.Def.IsManual) return "● 需手动";
+            return "● 未安装";
+        }
+
+        private static Color BadgeColor(ComponentState st)
+        {
+            if (st.Ready) return Theme.Green;
+            if (st.Def.IsManual) return Theme.Amber;
+            return Theme.Red;
+        }
+
+        public void RefreshState(ComponentState st)
+        {
+            State = st;
+            bool needCheck = !st.Ready && !st.Def.IsManual && !string.IsNullOrEmpty(st.Def.AssetUrl);
+            _check.Visible = needCheck;
+            if (!needCheck) _check.Checked = false;
+
+            _badge.Text = BadgeText(st);
+            _badge.ForeColor = BadgeColor(st);
+            _title.Text = st.Def.DisplayName;
+
+            string detail = st.Def.Role;
+            string size = Setup.FormatSize(st.Def.SizeBytes);
+            if (!string.IsNullOrEmpty(size) && detail.IndexOf("约 ", StringComparison.Ordinal) < 0)
+                detail += " · 约 " + size;
+            if (!string.IsNullOrEmpty(Error))
+            {
+                detail = "上次失败：" + Error;
+                _detail.ForeColor = Theme.Red;
+            }
+            else
+            {
+                _detail.ForeColor = Theme.Muted;
+            }
+            _detail.Text = detail;
+
+            bool showAction = false;
+            string actionText = "";
+            if (!st.Ready && st.Def.IsManual)
+            {
+                showAction = true;
+                actionText = "手动下载";
+            }
+            else if (!st.Ready && !string.IsNullOrEmpty(Error))
+            {
+                showAction = true;
+                actionText = "重试";
+            }
+            _action.Text = actionText;
+            _actionVisible = showAction;
+            _action.Visible = showAction;
+
+            var sb = new StringBuilder();
+            sb.AppendLine(st.Def.DisplayName + (string.IsNullOrEmpty(st.Def.Version) ? "" : "  " + st.Def.Version));
+            sb.AppendLine("作用：" + st.Def.Role);
+            sb.AppendLine("安装位置：" + st.Dir);
+            if (st.Def.Ports != null && st.Def.Ports.Count > 0)
+                sb.AppendLine("端口：" + string.Join(" / ", st.Def.Ports.Select(delegate (int p) { return p.ToString(); }).ToArray()));
+            if (st.Def.IsManual && !st.Ready)
+                sb.AppendLine("获取方式：" + st.Def.DownloadPage + "（勾选「手动下载」打开）");
+            if (!string.IsNullOrEmpty(st.Def.License)) sb.AppendLine("许可：" + st.Def.License);
+            if (!string.IsNullOrEmpty(st.Def.Notes)) sb.AppendLine(st.Def.Notes);
+            if (st.Missing != null && st.Missing.Count > 0 && !st.Ready)
+                sb.AppendLine("缺少：" + string.Join("、", st.Missing.ToArray()));
+            if (!string.IsNullOrEmpty(Error)) sb.AppendLine("上次失败：" + Error);
+            string tip = sb.ToString();
+            _tip.SetToolTip(this, tip);
+            _tip.SetToolTip(_title, tip);
+            _tip.SetToolTip(_detail, tip);
+            _tip.SetToolTip(_badge, tip);
+
+            Enabled = true;
+            LayoutChildren();
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutChildren();
+        }
+
+        private void LayoutChildren()
+        {
+            if (_title == null || _detail == null || _badge == null || _check == null || _action == null) return;
+            int right = Width - 14;
+            if (_actionVisible)
+            {
+                _action.SetBounds(right - _action.Width, (Height - _action.Height) / 2, _action.Width, _action.Height);
+                right = _action.Left - 10;
+            }
+            _badge.SetBounds(right - _badge.Width, 11, _badge.Width, 20);
+            int left = _check.Visible ? 42 : 18;
+            int textRight = _badge.Left - 10;
+            int textWidth = Math.Max(60, textRight - left);
+            _title.SetBounds(left, 9, textWidth, 20);
+            _detail.SetBounds(left, 31, textWidth, 18);
+        }
+    }
+
+    internal class FirstRunDialog : Form, IShotReady
+    {
+        private readonly AppSettings _settings;
+        private readonly List<ComponentDef> _rowsDefs = new List<ComponentDef>();
+        private readonly List<ComponentRow> _rows = new List<ComponentRow>();
+        private readonly Dictionary<string, ComponentRow> _rowById = new Dictionary<string, ComponentRow>();
+        private readonly string _source;
+
+        private Panel _header, _footer, _progressPanel;
+        private FlowLayoutPanel _rowsPanel;
+        private Label _summary, _progressLabel;
+        private LineProgress _bar;
+        private ModernButton _btnDoc, _btnCancel, _btnAll, _btnSelected;
+
+        private bool _busy;
+        private bool _settingsChanged;
+        private bool _closeRequested;
+        private CancellationTokenSource _cts;
+        private string _lastResult;
+        private int _lastFailCount;
+        private int _batchSuccess, _batchSkipped, _batchFailed;
+
+        private string _autoSpec, _autoOut;
+        private System.Windows.Forms.Timer _testCancelTimer;
+
+        public bool SettingsChanged { get { return _settingsChanged; } }
+
+        public FirstRunDialog(AppSettings settings)
+        {
+            _settings = settings ?? new AppSettings();
+            _rowsDefs = Setup.LoadCatalog(out _source);
+
+            Text = "首次使用 · 外部组件";
+            Font = Theme.F9;
+            BackColor = Theme.Bg;
+            ClientSize = new Size(760, 560);
+            MinimumSize = new Size(700, 520);
+            StartPosition = FormStartPosition.CenterParent;
+            Icon = SystemIcons.Information;
+            DoubleBuffered = true;
+
+            _header = new Panel { BackColor = Color.White };
+            _header.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1))
+                    e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+            };
+            var title = new Label
+            {
+                Text = "第一次使用 · 检查外部组件",
+                Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
+                ForeColor = Theme.Text,
+                BackColor = Color.White,
+                AutoSize = true,
+                Location = new Point(22, 12),
+            };
+            _summary = new Label
+            {
+                Text = "",
+                Font = Theme.F85,
+                ForeColor = Theme.Muted,
+                BackColor = Color.White,
+                AutoSize = false,
+                AutoEllipsis = true,
+                Location = new Point(24, 47),
+                Size = new Size(700, 20),
+            };
+            _header.Controls.Add(title);
+            _header.Controls.Add(_summary);
+
+            _rowsPanel = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                TabStop = false,
+                BackColor = Theme.Bg,
+                Padding = new Padding(18, 14, 18, 14),
+            };
+            _rowsPanel.Resize += delegate { LayoutRows(); };
+
+            _progressPanel = new Panel { BackColor = Color.White, Visible = false };
+            _progressPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, _progressPanel.Width, 0);
+            };
+            _progressLabel = new Label
+            {
+                Font = Theme.F85,
+                ForeColor = Theme.Muted,
+                BackColor = Color.White,
+                AutoSize = false,
+                AutoEllipsis = true,
+                Location = new Point(22, 8),
+                Size = new Size(700, 18),
+            };
+            _bar = new LineProgress { Location = new Point(22, 30), Height = 8, BackColor = Color.White };
+            _progressPanel.Controls.Add(_progressLabel);
+            _progressPanel.Controls.Add(_bar);
+
+            _footer = new Panel { BackColor = Color.White };
+            _footer.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, _footer.Width, 0);
+            };
+            _btnDoc = new ModernButton { Text = "打开安装说明", Size = new Size(112, 30), Font = Theme.F9 };
+            _btnDoc.MakeOutline(Theme.Border, Color.FromArgb(51, 65, 85));
+            _btnDoc.Click += delegate { OpenGuide(); };
+            _btnCancel = new ModernButton { Text = "取消下载", Size = new Size(88, 30), Font = Theme.F9, Visible = false };
+            _btnCancel.MakeOutline(Theme.Border, Theme.Red);
+            _btnCancel.Click += delegate { CancelBatch(); };
+            _btnAll = new ModernButton { Text = "一键下载全部", Size = new Size(114, 30), Font = Theme.F9 };
+            _btnAll.MakeOutline(Theme.Border, Theme.Primary);
+            _btnAll.Click += delegate { StartBatch(CollectMissing(false)); };
+            _btnSelected = new ModernButton { Text = "下载所选（0）", Size = new Size(118, 30), Font = Theme.F9 };
+            _btnSelected.FillColor = Theme.Primary;
+            _btnSelected.Click += delegate { StartBatch(CollectMissing(true)); };
+            _footer.Controls.Add(_btnDoc);
+            _footer.Controls.Add(_btnCancel);
+            _footer.Controls.Add(_btnAll);
+            _footer.Controls.Add(_btnSelected);
+            _footer.Resize += delegate { LayoutFooter(); };
+
+            Controls.Add(_rowsPanel);
+            Controls.Add(_progressPanel);
+            Controls.Add(_footer);
+            Controls.Add(_header);
+            Resize += delegate { LayoutChrome(); };
+            LayoutChrome();
+
+            foreach (var def in _rowsDefs)
+            {
+                var row = new ComponentRow(def) { Width = 660 };
+                row.CheckedChanged += delegate { UpdateButtons(); };
+                row.ActionClicked += delegate { OnRowAction(row); };
+                _rows.Add(row);
+                _rowById[def.Id] = row;
+                _rowsPanel.Controls.Add(row);
+            }
+
+            Load += delegate { RefreshAll(); UpdateSummary(); UpdateButtons(); };
+            Shown += delegate { if (!string.IsNullOrEmpty(_autoSpec)) BeginAutomation(); };
+            FormClosing += OnClosing;
+        }
+
+        public void SetAutomation(string spec, string outPath)
+        {
+            _autoSpec = spec ?? "";
+            _autoOut = outPath ?? "";
+        }
+
+        public void PrepareForShot()
+        {
+            _lastResult = null;
+            RefreshAll();
+            UpdateSummary();
+            UpdateButtons();
+        }
+
+        private void LayoutChrome()
+        {
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            if (w <= 0 || h <= 0) return;
+            _header.SetBounds(0, 0, w, 78);
+            _footer.SetBounds(0, h - 58, w, 58);
+            int progressH = _progressPanel.Visible ? 48 : 0;
+            _progressPanel.SetBounds(0, h - 58 - progressH, w, progressH);
+            _rowsPanel.SetBounds(0, 78, w, Math.Max(0, h - 78 - 58 - progressH));
+            _summary.Width = Math.Max(200, w - 48);
+            _progressLabel.Width = Math.Max(200, w - 44);
+            _bar.Width = Math.Max(200, w - 44);
+            LayoutFooter();
+            LayoutRows();
+        }
+
+        private void LayoutFooter()
+        {
+            int w = _footer.Width;
+            if (w <= 0) return;
+            int right = w - 20;
+            _btnSelected.Location = new Point(right - _btnSelected.Width, 14);
+            right = _btnSelected.Left - 8;
+            _btnAll.Location = new Point(right - _btnAll.Width, 14);
+            right = _btnAll.Left - 8;
+            if (_btnCancel.Visible)
+            {
+                _btnCancel.Location = new Point(right - _btnCancel.Width, 14);
+                right = _btnCancel.Left - 8;
+            }
+            _btnDoc.Location = new Point(20, 14);
+        }
+
+        private void LayoutRows()
+        {
+            int width = _rowsPanel.ClientSize.Width - 36 - SystemInformation.VerticalScrollBarWidth;
+            if (width < 420) width = 420;
+            foreach (var row in _rows) row.Width = width;
+        }
+
+        private void RefreshAll()
+        {
+            foreach (var row in _rows)
+            {
+                var st = Setup.Inspect(row.Def, _settings);
+                row.RefreshState(st);
+            }
+        }
+
+        private void UpdateSummary()
+        {
+            if (_busy) return;
+            int missing = 0, manual = 0;
+            foreach (var row in _rows)
+            {
+                if (row.State.Ready) continue;
+                missing++;
+                if (row.Def.IsManual) manual++;
+            }
+            string baseText;
+            if (missing == 0)
+            {
+                baseText = "全部组件已就绪，可以一键启动。";
+            }
+            else
+            {
+                int autoCount = missing - manual;
+                baseText = "还有 " + missing + " 项未就绪";
+                if (autoCount > 0)
+                    baseText += "（" + autoCount + " 项可自动下载" + (manual > 0 ? "，" + manual + " 项需手动获取" : "") + "）";
+                else
+                    baseText += "（均需手动获取，见安装说明）";
+                baseText += "。";
+            }
+            if (!string.IsNullOrEmpty(_lastResult))
+            {
+                _summary.Text = _lastResult + " · " + baseText;
+                _summary.ForeColor = _lastFailCount > 0 ? Theme.Red : Theme.Green;
+            }
+            else
+            {
+                _summary.Text = baseText;
+                _summary.ForeColor = missing == 0 ? Theme.Green : Theme.Muted;
+            }
+        }
+
+        private void UpdateButtons()
+        {
+            if (_busy)
+            {
+                _btnSelected.Enabled = false;
+                _btnAll.Enabled = false;
+                _btnDoc.Enabled = false;
+                return;
+            }
+            var selected = CollectMissing(true);
+            var all = CollectMissing(false);
+            bool manualMissing = false;
+            foreach (var row in _rows)
+                if (!row.State.Ready && row.Def.IsManual) { manualMissing = true; break; }
+            _btnSelected.Text = "下载所选（" + selected.Count + "）";
+            _btnSelected.Enabled = selected.Count > 0;
+            _btnAll.Enabled = all.Count > 0;
+            if (all.Count > 0) _btnAll.Text = "一键下载全部";
+            else _btnAll.Text = manualMissing ? "仅剩手动项" : "全部已就绪";
+            _btnDoc.Enabled = true;
+            LayoutFooter();
+        }
+
+        private List<ComponentDef> CollectMissing(bool selectedOnly)
+        {
+            var list = new List<ComponentDef>();
+            foreach (var row in _rows)
+            {
+                if (row.State.Ready || row.Def.IsManual) continue;
+                if (string.IsNullOrEmpty(row.Def.AssetUrl)) continue;
+                if (selectedOnly && !row.Selected) continue;
+                list.Add(row.Def);
+            }
+            return list;
+        }
+
+        private void StartBatch(List<ComponentDef> items)
+        {
+            if (_busy || items == null || items.Count == 0) return;
+            foreach (var row in _rows)
+                if (items.Contains(row.Def)) row.Error = null;
+            _batchSuccess = 0;
+            _batchSkipped = 0;
+            _batchFailed = 0;
+            _lastResult = null;
+            _lastFailCount = 0;
+            RefreshAll();
+            _busy = true;
+            _cts = new CancellationTokenSource();
+            _btnCancel.Visible = true;
+            _btnCancel.Enabled = true;
+            _progressPanel.Visible = true;
+            _progressLabel.Text = "准备下载 " + items.Count + " 个组件…";
+            _bar.SetValue(0);
+            foreach (var row in _rows) row.Enabled = false;
+            UpdateButtons();
+            LayoutChrome();
+            var token = _cts.Token;
+            var list = new List<ComponentDef>(items);
+            int cancelMs;
+            if (int.TryParse(Environment.GetEnvironmentVariable("SABER_TEST_CANCEL_MS") ?? "", out cancelMs) && cancelMs > 0)
+            {
+                _testCancelTimer = new System.Windows.Forms.Timer { Interval = cancelMs };
+                _testCancelTimer.Tick += delegate
+                {
+                    _testCancelTimer.Stop();
+                    CancelBatch();
+                };
+                _testCancelTimer.Start();
+            }
+            var thread = new Thread(delegate () { RunBatch(list, token); });
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+        private void CancelBatch()
+        {
+            if (!_busy || _cts == null) return;
+            _btnCancel.Enabled = false;
+            _progressLabel.Text = "正在取消…";
+            try { _cts.Cancel(); } catch { }
+        }
+
+        private void Ui(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                if (InvokeRequired) BeginInvoke(action);
+                else action();
+            }
+            catch { }
+        }
+
+        private void UiSync(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                if (InvokeRequired) Invoke(action);
+                else action();
+            }
+            catch { }
+        }
+
+        private void RunBatch(List<ComponentDef> items, CancellationToken token)
+        {
+            long totalBytes = 0;
+            foreach (var d in items) if (d.SizeBytes > 0) totalBytes += d.SizeBytes;
+            long finishedBytes = 0;
+            foreach (var def in items)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    UiSync(delegate { _batchSkipped++; });
+                    break;
+                }
+                var defLocal = def;
+                long defSize = def.SizeBytes;
+                double baseBytes = finishedBytes;
+                int lastPct = -1;
+                Action<string> status = delegate (string msg)
+                {
+                    Ui(delegate { if (!IsDisposed) _progressLabel.Text = msg; });
+                };
+                Action<long, long> progress = delegate (long got, long tot)
+                {
+                    int pct = tot > 0 ? (int)(got * 100 / tot) : 0;
+                    if (pct == lastPct) return;
+                    lastPct = pct;
+                    double overall;
+                    if (totalBytes > 0)
+                    {
+                        overall = (baseBytes + (defSize > 0 ? Math.Min(got, defSize) : got)) / totalBytes;
+                        if (overall > 1) overall = 1;
+                    }
+                    else overall = tot > 0 ? (double)got / tot : 0;
+                    string text = "正在下载 " + defLocal.Name + "… " + pct + "%";
+                    Ui(delegate
+                    {
+                        if (IsDisposed) return;
+                        _bar.SetValue(overall);
+                        _progressLabel.Text = text;
+                    });
+                };
+                InstallOutcome outcome;
+                try
+                {
+                    outcome = Setup.Install(defLocal, _settings, status, progress, AskOpenInstaller, token);
+                }
+                catch (Exception ex)
+                {
+                    outcome = new InstallOutcome { Message = "未知错误：" + ex.Message };
+                }
+                UiSync(delegate
+                {
+                    ComponentRow row;
+                    if (_rowById.TryGetValue(defLocal.Id, out row))
+                    {
+                        if (outcome.Success)
+                        {
+                            bool changed = Setup.ApplyInstalledPath(defLocal, outcome.Dir, _settings);
+                            if (changed)
+                            {
+                                try
+                                {
+                                    SettingsStore.Save(_settings);
+                                    _settingsChanged = true;
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.App("保存组件路径失败：" + ex.Message);
+                                }
+                            }
+                            row.Error = null;
+                            _batchSuccess++;
+                        }
+                        else if (outcome.Canceled)
+                        {
+                            _batchSkipped++;
+                        }
+                        else
+                        {
+                            row.Error = outcome.Message;
+                            _batchFailed++;
+                        }
+                        row.State = Setup.Inspect(defLocal, _settings);
+                        row.RefreshState(row.State);
+                    }
+                    _lastFailCount = _batchFailed;
+                });
+                finishedBytes += Math.Max(0, defSize);
+                if (outcome.Canceled) break;
+            }
+            Ui(delegate { FinishBatch(); });
+        }
+
+        private bool AskOpenInstaller(ComponentDef def, string file)
+        {
+            bool result = false;
+            UiSync(delegate
+            {
+                var r = MessageBox.Show(this,
+                    def.Name + " 安装包已下载并通过校验：\n" + file +
+                    "\n\n是否现在打开安装程序？\n安装完成后回到控制台即可；如安装目录不在默认位置，请在「设置」里填写 DSH 安装目录。",
+                    "外部组件", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                result = r == DialogResult.Yes;
+            });
+            return result;
+        }
+
+        private void FinishBatch()
+        {
+            if (_cts != null)
+            {
+                try { _cts.Dispose(); } catch { }
+                _cts = null;
+            }
+            if (_testCancelTimer != null)
+            {
+                try { _testCancelTimer.Stop(); _testCancelTimer.Dispose(); } catch { }
+                _testCancelTimer = null;
+            }
+            _busy = false;
+            _lastResult = "完成：" + _batchSuccess + " 成功 · " + _batchSkipped + " 跳过 · " + _batchFailed + " 失败";
+            _lastFailCount = _batchFailed;
+            _btnCancel.Visible = false;
+            _btnCancel.Enabled = true;
+            _progressPanel.Visible = false;
+            foreach (var row in _rows) row.Enabled = true;
+            RefreshAll();
+            UpdateSummary();
+            UpdateButtons();
+            LayoutChrome();
+            if (!string.IsNullOrEmpty(_autoSpec))
+            {
+                WriteAuto();
+                string shotAfter = Environment.GetEnvironmentVariable("SABER_SHOT_AFTER");
+                if (!string.IsNullOrEmpty(shotAfter))
+                {
+                    try { Program.ShotDialog(this, shotAfter); } catch { }
+                }
+                BeginInvoke(new Action(delegate { Close(); }));
+                return;
+            }
+            if (_closeRequested)
+            {
+                _closeRequested = false;
+                Close();
+            }
+        }
+
+        private void WriteAuto()
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("source=" + _source);
+                sb.AppendLine("spec=" + _autoSpec);
+                sb.AppendLine("result=" + (_lastResult ?? "none"));
+                sb.AppendLine("settingsChanged=" + (_settingsChanged ? "true" : "false"));
+                foreach (var row in _rows)
+                    sb.AppendLine("row=" + row.Def.Id + "|" + row.State.Badge + "|" + row.State.Dir + "|" + (row.Error ?? ""));
+                if (!string.IsNullOrEmpty(_autoOut))
+                {
+                    try { File.WriteAllText(_autoOut, sb.ToString(), new UTF8Encoding(false)); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        private void BeginAutomation()
+        {
+            bool all = string.Equals(_autoSpec, "all", StringComparison.OrdinalIgnoreCase);
+            bool selected = string.Equals(_autoSpec, "selected", StringComparison.OrdinalIgnoreCase);
+            bool only = _autoSpec.StartsWith("only:", StringComparison.OrdinalIgnoreCase);
+            var items = new List<ComponentDef>();
+            if (only)
+            {
+                foreach (var raw in _autoSpec.Substring(5).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    ComponentRow row;
+                    if (_rowById.TryGetValue(raw.Trim(), out row) && !row.State.Ready && !row.Def.IsManual &&
+                        !string.IsNullOrEmpty(row.Def.AssetUrl))
+                        row.SetSelected(true);
+                }
+                items = CollectMissing(true);
+            }
+            else if (all || selected)
+            {
+                items = CollectMissing(selected);
+            }
+            else
+            {
+                var ids = _autoSpec.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var raw in ids)
+                {
+                    ComponentRow row;
+                    if (_rowById.TryGetValue(raw.Trim(), out row) && !row.State.Ready && !row.Def.IsManual &&
+                        !string.IsNullOrEmpty(row.Def.AssetUrl))
+                        items.Add(row.Def);
+                }
+            }
+            if (items.Count == 0)
+            {
+                _lastResult = "完成：0 成功 · 0 跳过 · 0 失败";
+                WriteAuto();
+                BeginInvoke(new Action(delegate { Close(); }));
+                return;
+            }
+            StartBatch(items);
+        }
+
+        private void OnRowAction(ComponentRow row)
+        {
+            if (_busy) return;
+            if (!row.State.Ready && row.Def.IsManual)
+            {
+                OpenUrl(row.Def.DownloadPage);
+                return;
+            }
+            if (!string.IsNullOrEmpty(row.Error))
+            {
+                row.Error = null;
+                RefreshAll();
+                UpdateSummary();
+                StartBatch(new List<ComponentDef> { row.Def });
+            }
+        }
+
+        private void OpenUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Process.Start(url);
+                }
+                catch
+                {
+                    MessageBox.Show(this, "打开链接失败：" + ex.Message + "\n" + url,
+                        "外部组件", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private void OpenGuide()
+        {
+            try
+            {
+                string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                foreach (var rel in new[] { @"docs\首次使用.md", "使用说明.md" })
+                {
+                    string path = Path.Combine(exeDir, rel);
+                    if (!File.Exists(path)) continue;
+                    try
+                    {
+                        Process.Start("notepad.exe", "\"" + path + "\"");
+                        return;
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                            return;
+                        }
+                        catch { }
+                    }
+                }
+                OpenUrl("https://github.com/laiiv-art/saber-console/blob/main/docs/%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8.md");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "打开安装说明失败：" + ex.Message,
+                    "外部组件", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void OnClosing(object sender, FormClosingEventArgs e)
+        {
+            if (_busy)
+            {
+                e.Cancel = true;
+                _closeRequested = true;
+                CancelBatch();
+            }
         }
     }
 }

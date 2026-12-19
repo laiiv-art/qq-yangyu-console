@@ -7,8 +7,8 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Saber 控制台")]
 [assembly: System.Reflection.AssemblyTitle("Saber 控制台")]
 
@@ -47,16 +47,37 @@ namespace Saber
             };
             Log.App("Saber 控制台启动，参数：" + string.Join(" ", args));
 
+            if (args.Any(a => string.Equals(a, "--version", StringComparison.OrdinalIgnoreCase)))
+            {
+                string ver = "Saber 控制台 v" + System.Diagnostics.FileVersionInfo.GetVersionInfo(
+                    System.Reflection.Assembly.GetExecutingAssembly().Location).FileVersion;
+                if (Console.IsOutputRedirected) Console.WriteLine(ver);
+                else MessageBox.Show(ver, "Saber 控制台", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             string shot = ArgValue(args, "--shot");
             bool shotSettings = args.Any(a => string.Equals(a, "--shot-settings", StringComparison.OrdinalIgnoreCase));
             bool shotCheck = args.Any(a => string.Equals(a, "--shot-check", StringComparison.OrdinalIgnoreCase));
             bool shotDemo = args.Any(a => string.Equals(a, "--shot-demo", StringComparison.OrdinalIgnoreCase));
             bool selftest = args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase));
             bool syncDsh = args.Any(a => string.Equals(a, "--sync-dsh", StringComparison.OrdinalIgnoreCase));
+            bool shotComponents = args.Any(a => string.Equals(a, "--shot-components", StringComparison.OrdinalIgnoreCase));
+            string componentsRun = ArgValue(args, "--components-run");
 
             string warning;
             var settings = SettingsStore.Load(out warning);
             if (!string.IsNullOrEmpty(warning)) Log.App("设置提醒：" + warning);
+            if (shotComponents)
+            {
+                ShotComponents(settings, shot);
+                return;
+            }
+            if (!string.IsNullOrEmpty(componentsRun))
+            {
+                RunComponents(settings, componentsRun, ArgValue(args, "--components-out"));
+                return;
+            }
             if (!Usable(settings))
             {
                 settings.Paths = SettingsStore.DetectAll();
@@ -133,6 +154,8 @@ namespace Saber
                 string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--shot-check", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--shot-settings", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--shot-components", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--components-run", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--shot", StringComparison.OrdinalIgnoreCase));
             if (quiet) return;
             try
@@ -161,6 +184,11 @@ namespace Saber
                     return args[i + 1];
             }
             return null;
+        }
+
+        internal static void ShotDialog(Form form, string path)
+        {
+            ShotForm(form, path, false, false);
         }
 
         private static void ShotForm(Form form, string path, bool prepare, bool demo)
@@ -252,6 +280,26 @@ namespace Saber
                     ? Path.Combine(Log.Dir, "shot-settings.png")
                     : shot;
                 ShotForm(form, path, false, false);
+            }
+        }
+
+        private static void ShotComponents(AppSettings settings, string shot)
+        {
+            using (var form = new FirstRunDialog(settings))
+            {
+                string path = string.IsNullOrEmpty(shot)
+                    ? Path.Combine(Log.Dir, "shot-components.png")
+                    : shot;
+                ShotForm(form, path, true, false);
+            }
+        }
+
+        private static void RunComponents(AppSettings settings, string spec, string outPath)
+        {
+            using (var form = new FirstRunDialog(settings))
+            {
+                form.SetAutomation(spec, outPath);
+                Application.Run(form);
             }
         }
 

@@ -23,7 +23,9 @@ if not exist "%ROOT%assets\app.ico" (
  /out:"%ROOT%SaberConsole.exe" ^
  /win32icon:"%ROOT%assets\app.ico" ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll ^
- "%ROOT%src\Core.cs" "%ROOT%src\Widgets.cs" "%ROOT%src\MainForm.cs" "%ROOT%src\Dialogs.cs" "%ROOT%src\Program.cs"
+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
+ /resource:"%ROOT%components.json",Saber.Components.json ^
+ "%ROOT%src\Core.cs" "%ROOT%src\Widgets.cs" "%ROOT%src\MainForm.cs" "%ROOT%src\Dialogs.cs" "%ROOT%src\Setup.cs" "%ROOT%src\Program.cs"
 
 if errorlevel 1 (
     echo.

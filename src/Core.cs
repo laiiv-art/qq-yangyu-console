@@ -354,11 +354,13 @@ namespace Saber
             if (!string.IsNullOrEmpty(p.SurfCore))
                 p.VoicePack = Path.Combine(p.SurfCore, @"state\voice-packs\voice-local");
             if (!string.IsNullOrEmpty(p.VoicePack) && !Directory.Exists(p.VoicePack)) p.VoicePack = "";
+            string userAppsNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"Apps\nodejs\node.exe");
             p.Node = @"C:\Program Files\nodejs\node.exe";
+            if (!File.Exists(p.Node) && File.Exists(userAppsNode)) p.Node = userAppsNode;
             if (!File.Exists(p.Node) && !string.IsNullOrEmpty(p.SnowLuma))
                 p.Node = Path.Combine(p.SnowLuma, "node.exe");
             if (!File.Exists(p.Node)) p.Node = FindOnPath("node.exe");
-            p.DshDesktop = Directory.Exists(@"D:\deepseeek") ? @"D:\deepseeek" : "";
+            p.DshDesktop = FindDshDesktop();
             return p;
         }
 
@@ -372,15 +374,43 @@ namespace Saber
             return "";
         }
 
+        private static string FindDshDesktop()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var candidates = new[]
+            {
+                @"D:\deepseeek",
+                Path.Combine(local, @"Programs\DeepSeek Harness"),
+                Path.Combine(local, @"Programs\DeepSeekHarness"),
+                Path.Combine(local, @"Programs\deepseek-harness"),
+                Path.Combine(pf, "DeepSeek Harness")
+            };
+            foreach (var d in candidates)
+            {
+                try { if (!string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "resources", "app.asar"))) return d; }
+                catch { }
+            }
+            return "";
+        }
+
         private static string FindSnowLuma()
         {
-            var defaults = new[]
+            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Apps");
+            var defaults = new List<string>
             {
                 @"D:\SnowLuma-v2.4.2-win-x64\SnowLuma-v2.4.2-win-x64",
                 @"C:\SnowLuma-v2.4.2-win-x64\SnowLuma-v2.4.2-win-x64",
                 @"D:\SnowLuma",
-                @"C:\SnowLuma"
+                @"C:\SnowLuma",
+                Path.Combine(apps, "SnowLuma")
             };
+            try
+            {
+                if (Directory.Exists(apps))
+                    foreach (var d in Directory.GetDirectories(apps, "SnowLuma*")) defaults.Add(d);
+            }
+            catch { }
             foreach (var d in defaults)
             {
                 try { if (File.Exists(Path.Combine(d, "index.mjs"))) return d; }
